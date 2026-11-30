@@ -2,9 +2,58 @@
 
 API local de projetos, com NestJS 11.2.10, TypeScript 5.9.3, Prisma 6.19.3 e PostgreSQL 18.6. A documentação interativa usa NestJS Swagger 11.4.8. As dependências ficam fixadas no `package-lock.json`. Use Node.js 24 LTS e npm 11. Validação realizada com Node.js 24.22.3 e npm 11.9.0.
 
-A área de trabalho de cada projeto registra telas, casos de teste e horários planejados. O disparo de execuções Cypress depende de um runner.
+A área de trabalho de cada projeto registra telas, casos de teste e horários planejados. O executor local pode disparar o Cypress para agendamentos avulsos do evologCypress.
 
 O frontend abre no projeto evologCypress. Configure a origem e importe os specs pelo [guia de integração local](docs/INTEGRACAO-EVOLOG.md).
+
+## Iniciar no Git Bash com PostgreSQL portátil
+
+Use este roteiro quando as dependências já estiverem instaladas, o `.env` estiver configurado e as migrações já tiverem sido aplicadas. Se for a primeira instalação, siga o [guia do PostgreSQL portátil](docs/POSTGRES-WINDOWS-SEM-DOCKER.md).
+
+Os comandos abaixo usam as pastas locais `C:\Projetos\Cypress\cypressHubServer` e `C:\Projetos\Cypress\cypressHub`. A linha `export PATH` ativa o Node 24.22.3 instalado pelo NVS naquele terminal. Se `node -v` já mostrar Node 24, pode pular essa linha.
+
+### Terminal 1 — Backend e PostgreSQL
+
+```bash
+cd /c/Projetos/Cypress/cypressHubServer
+export PATH="$(cygpath -u "$LOCALAPPDATA")/nvs/node/24.22.3/x64:$PATH"
+npm run db:start && npm start
+```
+
+Mantenha o terminal aberto e confira se a API responde em [Swagger](http://localhost:3000/api/docs). Se você alterou o código do backend, rode `npm run build` antes de iniciar. Se aparecer `EADDRINUSE`, verifique se a API já está rodando na porta 3000 antes de iniciar outra instância.
+
+### Terminal 2 — Frontend
+
+```bash
+cd /c/Projetos/Cypress/cypressHub
+export PATH="$(cygpath -u "$LOCALAPPDATA")/nvs/node/24.22.3/x64:$PATH"
+npm start
+```
+
+Abra o [Cypress Hub](http://localhost:4200). O catálogo sincronizado fica salvo no PostgreSQL. Para importar ou atualizar os specs, use **Integrações → Sincronizar catálogo**.
+
+### Rodar um agendamento na mesma máquina
+
+Confira o ambiente de teste e o navegador no evologCypress e defina `CYPRESS_RUN_ENV=qas` ou `CYPRESS_RUN_ENV=dev` no `.env` do backend, junto com `CYPRESS_PROJECT_DIR`. Instale as dependências e o binário do Cypress no repositório evologCypress.
+
+Após atualizar o backend, encerre a instância anterior e execute no Terminal 1.
+
+```bash
+npm run db:generate && npm run db:start && npm run db:migrate && npm run build && npm start
+```
+
+No Hub, sincronize o catálogo, selecione uma tela em **Agendamentos**, marque **Uma vez** e informe um horário futuro. Mantenha a API rodando e abra a execução em **Execuções dos testes** para ver os totais, os motivos das falhas e os envios de relatório. Veja os [detalhes da execução local](docs/INTEGRACAO-EVOLOG.md#execução-local-por-agendamento).
+
+### Encerrar a execução
+
+Pressione **Ctrl+C** no terminal do frontend e depois no terminal do backend. Para parar também o PostgreSQL portátil, execute o comando abaixo no Git Bash após encerrar a API.
+
+```bash
+cd /c/Projetos/Cypress/cypressHubServer
+./.postgres-local/native/bin/pg_ctl.exe stop -D .postgres-local/data -m fast -w
+```
+
+Os dados e o catálogo sincronizado ficam salvos. Na próxima execução, `npm run db:start && npm start` inicia o banco e a API novamente.
 
 ## Executar no Windows
 

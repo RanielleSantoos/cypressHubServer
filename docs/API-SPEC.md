@@ -45,6 +45,10 @@ As frequências aceitas são `ONCE`, `DAILY` e `WEEKLY`. Na consulta de casos po
 
 O agendamento aceita `browser` (`CHROME`, `EDGE`, `FIREFOX` ou `ELECTRON`) e `reportDestinations` (lista de valores únicos entre `EMAIL`, `JIRA` e `CONFLUENCE`). São opcionais na criação e sempre devolvidos na consulta. O padrão é `CHROME` com lista vazia. Uma lista vazia significa sem envio.
 
+Em agendamentos locais do evologCypress, a resposta inclui `runEnvironment`, `runStatus` (`PENDING`, `RUNNING`, `PASSED` ou `FAILED`), `runStartedAt`, `runFinishedAt`, `runExitCode` e `runError`. Agendamentos sem execução local retornam esses campos com `null`. A exclusão de uma execução reservada pelo executor retorna 409.
+
+Quando o Mochawesome gera um relatório desta execução, `runSummary` apresenta `passed`, `failed`, `notRun`, `failures` e `notRunTests`. Os campos `reportEmailStatus` e `reportPublishStatus` acompanham a entrega e são independentes do resultado dos testes. Os destinos Jira e Confluence exigem `reportJiraUrl` na criação do agendamento local.
+
 ## Integração local do Cypress
 
 | Método | Rota | Resultado |

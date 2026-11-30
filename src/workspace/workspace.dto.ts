@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Recurrence, ReportDestination, ScheduleBrowser } from '@prisma/client';
+import { Recurrence, ReportDeliveryStatus, ReportDestination, ScheduleBrowser, ScheduleRunStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 
@@ -52,6 +52,13 @@ export class CreateScheduleDto {
   @IsEnum(ReportDestination, { each: true })
   reportDestinations?: ReportDestination[];
 
+  @ApiPropertyOptional({ example: 'https://evolog.atlassian.net/browse/EVOLOG-12345' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(250)
+  @Matches(/^https:\/\/evolog\.atlassian\.net\/browse\/[A-Z][A-Z0-9_]*-\d+\/?$/i)
+  reportJiraUrl?: string;
+
   @ApiPropertyOptional({ format: 'uuid', type: String, nullable: true })
   @IsOptional()
   @IsUUID('4')
@@ -96,6 +103,31 @@ export class TestDto extends NameDto {
   specAvailable!: boolean;
 }
 
+export class RunFailureDto {
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty()
+  message!: string;
+}
+
+export class RunSummaryDto {
+  @ApiProperty()
+  passed!: number;
+
+  @ApiProperty()
+  failed!: number;
+
+  @ApiProperty()
+  notRun!: number;
+
+  @ApiProperty({ type: [RunFailureDto] })
+  failures!: RunFailureDto[];
+
+  @ApiProperty({ type: [String] })
+  notRunTests!: string[];
+}
+
 export class ScheduleDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -120,6 +152,42 @@ export class ScheduleDto {
 
   @ApiProperty({ format: 'uuid', type: String, nullable: true })
   testId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  runEnvironment!: string | null;
+
+  @ApiProperty({ enum: ScheduleRunStatus, nullable: true })
+  runStatus!: ScheduleRunStatus | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  runStartedAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  runFinishedAt!: Date | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  runExitCode!: number | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  runError!: string | null;
+
+  @ApiProperty({ type: RunSummaryDto, nullable: true })
+  runSummary!: RunSummaryDto | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  reportJiraUrl!: string | null;
+
+  @ApiProperty({ enum: ReportDeliveryStatus, nullable: true })
+  reportEmailStatus!: ReportDeliveryStatus | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  reportEmailError!: string | null;
+
+  @ApiProperty({ enum: ReportDeliveryStatus, nullable: true })
+  reportPublishStatus!: ReportDeliveryStatus | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  reportPublishError!: string | null;
 }
 
 export class WorkspaceDto {

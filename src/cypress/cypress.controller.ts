@@ -4,8 +4,8 @@ import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { PrismaService } from '../prisma.service';
 import { discoverSpecs, DiscoveredSpec } from './discover-specs';
+import { evologIntegrationKey } from './evolog-project';
 
-const integrationKey = 'evolog-cypress';
 const projectFields = { id: true, name: true } as const;
 
 class CatalogDto {
@@ -91,7 +91,7 @@ export class CypressCatalogService {
   }
 
   private async project(): Promise<CatalogDto['project']> {
-    const project = await this.prisma.project.findUnique({ where: { integrationKey }, select: projectFields });
+    const project = await this.prisma.project.findUnique({ where: { integrationKey: evologIntegrationKey }, select: projectFields });
     if (!project) throw new NotFoundException('Projeto evologCypress indisponível. Aplique as migrations locais.');
     return project;
   }

@@ -13,7 +13,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.cjs",
     "test": "npm run build && node --test test/api.test.cjs test/discover-specs.test.cjs test/reports.test.cjs",
-    "test:integration": "npm run build && node --env-file-if-exists=.env --test test/workspace.integration.test.cjs"
+    "test:integration": "npm run build && node --env-file-if-exists=.env --test test/workspace.integration.test.cjs test/local-cypress-runner.integration.test.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

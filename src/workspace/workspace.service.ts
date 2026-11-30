@@ -1,18 +1,22 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, Recurrence, ReportDeliveryStatus, ReportDestination, ScheduleRunStatus } from '@prisma/client';
+import { evologIntegrationKey, localCypressConfig } from '../cypress/evolog-project';
 import { PrismaService } from '../prisma.service';
-import { CreateScheduleDto, CreateScreenDto, CreateTestDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
+import { CreateScheduleDto, CreateScreenDto, CreateTestDto, RunSummaryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
 
 const screenFields = { id: true, name: true, route: true, sourceDirectory: true } as const;
 const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true } as const;
 const byName = [{ name: 'asc' }, { id: 'asc' }] as const;
 const scheduleFields = {
   id: true, startAt: true, recurrence: true, browser: true, reportDestinations: true, screenId: true, testId: true,
+  runEnvironment: true, runStatus: true, runStartedAt: true, runFinishedAt: true, runExitCode: true, runError: true,
+  runSummary: true, reportJiraUrl: true, reportEmailStatus: true, reportEmailError: true,
+  reportPublishStatus: true, reportPublishError: true,
   screenTargets: { select: { screenId: true }, orderBy: { screenId: 'asc' } },
 } as const satisfies Prisma.ScheduleSelect;
 
-function toScheduleDto({ screenTargets, ...schedule }: Prisma.ScheduleGetPayload<{ select: typeof scheduleFields }>): ScheduleDto {
-  return { ...schedule, screenIds: screenTargets.map(({ screenId }) => screenId) };
+function toScheduleDto({ screenTargets, runSummary, ...schedule }: Prisma.ScheduleGetPayload<{ select: typeof scheduleFields }>): ScheduleDto {
+  return { ...schedule, runSummary: runSummary as RunSummaryDto | null, screenIds: screenTargets.map(({ screenId }) => screenId) };
 }
 
 @Injectable()
@@ -65,7 +69,7 @@ export class WorkspaceService {
   }
 
   async createSchedule(projectId: string, input: CreateScheduleDto): Promise<ScheduleDto> {
-    await this.requireProject(projectId);
+    const project = await this.requireProject(projectId);
     const { screenIds, ...target } = input;
     if ([target.testId, target.screenId, screenIds].filter(Boolean).length > 1) {
       throw new BadRequestException('Escolha apenas um tipo de alvo.');
@@ -87,7 +91,22 @@ export class WorkspaceService {
       await this.checkReferences(projectId, target.screenId, target.testId);
     }
 
-    const data = { projectId, ...target, startAt };
+    const config = localCypressConfig();
+    const scheduleLocally = config && project.integrationKey === evologIntegrationKey
+      && input.recurrence === Recurrence.ONCE && (screenIds || target.screenId || target.testId);
+    const publish = input.reportDestinations?.some((destination) => destination !== ReportDestination.EMAIL);
+    if (scheduleLocally && publish && !input.reportJiraUrl) {
+      throw new BadRequestException('Informe o link da tarefa do Jira para publicar o relatório.');
+    }
+    const data = {
+      projectId, ...target, startAt,
+      ...(scheduleLocally && {
+        runEnvironment: config.environment,
+        runStatus: ScheduleRunStatus.PENDING,
+        reportEmailStatus: input.reportDestinations?.includes(ReportDestination.EMAIL) ? ReportDeliveryStatus.PENDING : null,
+        reportPublishStatus: publish ? ReportDeliveryStatus.PENDING : null,
+      }),
+    };
     if (!screenIds) {
       return toScheduleDto(await this.writeWithReferences(() => this.prisma.schedule.create({ data, select: scheduleFields })));
     }
@@ -118,13 +137,26 @@ export class WorkspaceService {
   }
 
   async removeSchedule(projectId: string, id: string): Promise<void> {
-    const result = await this.prisma.schedule.deleteMany({ where: { projectId, id } });
-    if (result.count === 0) throw new NotFoundException('Agendamento não encontrado neste projeto.');
+    const result = await this.prisma.schedule.deleteMany({
+      where: {
+        projectId, id,
+        AND: [
+          { OR: [{ runStatus: null }, { runStatus: { not: ScheduleRunStatus.RUNNING } }] },
+          { OR: [{ reportEmailStatus: null }, { reportEmailStatus: { not: ReportDeliveryStatus.SENDING } }] },
+          { OR: [{ reportPublishStatus: null }, { reportPublishStatus: { not: ReportDeliveryStatus.SENDING } }] },
+        ],
+      },
+    });
+    if (result.count) return;
+    const schedule = await this.prisma.schedule.findUnique({ where: { id, projectId }, select: { id: true } });
+    if (!schedule) throw new NotFoundException('Agendamento não encontrado neste projeto.');
+    throw new ConflictException('A execução já foi reservada. Atualize a lista e tente novamente ao terminar.');
   }
 
-  private async requireProject(id: string): Promise<void> {
-    const exists = await this.prisma.project.findUnique({ where: { id }, select: { id: true } });
-    if (!exists) throw new NotFoundException('Projeto não encontrado.');
+  private async requireProject(id: string): Promise<{ integrationKey: string | null }> {
+    const project = await this.prisma.project.findUnique({ where: { id }, select: { integrationKey: true } });
+    if (!project) throw new NotFoundException('Projeto não encontrado.');
+    return project;
   }
 
   private async checkReferences(projectId: string, screenId?: string | null, testId?: string | null): Promise<void> {

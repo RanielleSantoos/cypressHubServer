@@ -5,6 +5,7 @@ const { AppModule } = require('../dist/app.module');
 const { configure } = require('../dist/configure');
 const { PrismaService } = require('../dist/prisma.service');
 
+delete process.env.CYPRESS_RUN_ENV;
 const database = URL.parse(process.env.DATABASE_URL ?? '');
 if (database?.protocol !== 'postgresql:'
   || !['localhost', '127.0.0.1', '[::1]'].includes(database.hostname)

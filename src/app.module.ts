@@ -1,6 +1,7 @@
 import { CypressReportsController } from './cypress/cypress-reports.controller';
 import { Module } from '@nestjs/common';
 import { CypressCatalogController, CypressCatalogService } from './cypress/cypress.controller';
+import { LocalCypressRunner } from './cypress/local-cypress-runner';
 import { HealthController } from './health.controller';
 import { PrismaService } from './prisma.service';
 import { ProjectsController } from './projects/projects.controller';
@@ -10,6 +11,6 @@ import { WorkspaceService } from './workspace/workspace.service';
 
 @Module({
   controllers: [HealthController, ProjectsController, WorkspaceController, CypressCatalogController, CypressReportsController],
-  providers: [PrismaService, ProjectsService, WorkspaceService, CypressCatalogService],
+  providers: [PrismaService, ProjectsService, WorkspaceService, CypressCatalogService, LocalCypressRunner],
 })
 export class AppModule {}

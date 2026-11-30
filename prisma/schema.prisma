@@ -74,6 +74,21 @@ enum ReportDestination {
   CONFLUENCE
 }
 
+enum ScheduleRunStatus {
+  PENDING
+  RUNNING
+  PASSED
+  FAILED
+}
+
+enum ReportDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
 model Schedule {
   id         String     @id @default(uuid()) @db.Uuid
   projectId  String     @db.Uuid
@@ -83,6 +98,18 @@ model Schedule {
   recurrence Recurrence
   browser    ScheduleBrowser @default(CHROME)
   reportDestinations ReportDestination[] @default([])
+  runEnvironment String? @db.VarChar(16)
+  runStatus ScheduleRunStatus?
+  runStartedAt DateTime? @db.Timestamptz(3)
+  runFinishedAt DateTime? @db.Timestamptz(3)
+  runExitCode Int?
+  runError String? @db.VarChar(300)
+  runSummary Json?
+  reportJiraUrl String? @db.VarChar(250)
+  reportEmailStatus ReportDeliveryStatus?
+  reportEmailError String? @db.VarChar(300)
+  reportPublishStatus ReportDeliveryStatus?
+  reportPublishError String? @db.VarChar(300)
   project    Project    @relation(fields: [projectId], references: [id], onDelete: Restrict)
   screen     Screen?    @relation(fields: [projectId, screenId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
   test       TestCase?  @relation(fields: [projectId, testId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -90,6 +117,7 @@ model Schedule {
 
   @@unique([projectId, id])
   @@index([projectId, startAt, id])
+  @@index([runStatus, runEnvironment, startAt, id])
   @@index([screenId])
   @@index([testId])
 }

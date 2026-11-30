@@ -23,13 +23,17 @@ Abra o frontend e vá a **Integrações → Sincronizar catálogo**. O Hub lê a
 
 Em **Casos de teste**, selecione **Módulo** e **Tela** para carregar os casos vinculados. Em **Telas**, filtre por módulo e alterne entre lista e grade. Ao abrir uma tela, o Hub preenche os dois campos da consulta. Specs de API sem vínculo continuam no catálogo geral do projeto.
 
-## Execução e agendamentos
+## Execução local por agendamento
 
-Em **Agendamentos**, selecione um módulo para carregar seus menus e telas. Use **Menu** para filtrar a lista e marque uma ou mais telas do módulo. Selecione a data, a hora e a frequência para registrar o planejamento. A futura integração deverá disparar automaticamente os specs das telas selecionadas na data e hora agendadas.
+No `.env` do backend, defina `CYPRESS_RUN_ENV=qas` ou `CYPRESS_RUN_ENV=dev` e reinicie a API após aplicar as migrações. O evologCypress precisa das dependências instaladas, do binário Cypress e do navegador selecionado. Confira os destinos efetivos no repositório evologCypress, pois o projeto carrega `.env` antes de `.env-qas` ou `.env-dev`.
 
-Escolha Chrome, Edge, Firefox ou Electron e marque os destinos do relatório. Para e-mail exclusivo, marque apenas **E-mail**. Para os três canais, marque também **Anexo no Jira** e **Confluence**. Se nenhum estiver marcado, o registro fica sem envio previsto. A lista de horários mostra as preferências salvas. O executor e o envio automático ainda precisam ser integrados.
+Em **Agendamentos**, selecione um módulo, marque uma ou mais telas e escolha **Uma vez** com um horário futuro. Escolha Chrome, Edge, Firefox ou Electron. O executor consulta a fila a cada cinco segundos e roda os specs disponíveis das telas selecionadas, um agendamento por vez. Abra uma execução na Agenda para ver os totais, os cenários que falharam, os que ficaram sem executar e o estado dos envios.
 
-Enquanto o worker está pendente, use o Cypress diretamente no repositório. Para uma execução confirmada em homologação, o script headless existente aceita a variável `ENVIRONMENT` e o caminho relativo exibido no Hub.
+Quando a execução gera um novo relatório, **E-mail** executa `npm run report:email`. **Anexo no Jira** e **Confluence** executam `npm run report:publish` apenas para os destinos marcados. Informe o link da tarefa do Jira ao selecionar um desses destinos. O envio usa as credenciais e os destinatários configurados no evologCypress e pode ocorrer mesmo quando algum teste falha.
+
+Somente agendamentos avulsos criados após habilitar o executor entram na fila local. Agendamentos diários, semanais e anteriores continuam como planejamento. Se a API estiver parada no horário, as execuções pendentes do ambiente configurado são retomadas ao iniciar. Uma execução interrompida pelo encerramento forçado da API pode permanecer em `RUNNING`. Para evitar repetir testes com efeitos já aplicados, crie outro agendamento depois de conferir o resultado no Cypress.
+
+Para validar um spec manualmente em homologação, o script existente aceita a variável `ENVIRONMENT` e o caminho relativo exibido no Hub.
 
 ```bash
 cd /d/projetos/evologcypress
