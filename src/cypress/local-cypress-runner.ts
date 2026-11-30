@@ -9,6 +9,8 @@ import { evologIntegrationKey, localCypressConfig } from './evolog-project';
 import { readMochawesomeSummary } from './mochawesome-summary';
 
 const pollIntervalMs = 5_000;
+const heartbeatTimeoutMs = 30_000;
+const interruptedRun = 'Execução interrompida. O executor local parou de responder.';
 
 const targetFields = {
   id: true, projectId: true, browser: true, testId: true, screenId: true, reportDestinations: true, reportJiraUrl: true,
@@ -24,26 +26,78 @@ class CypressRunError extends Error {}
 export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(LocalCypressRunner.name);
   private timer?: NodeJS.Timeout;
+  private polling?: Promise<void>;
   private active?: Promise<void>;
+  private activeRunId?: string;
 
   constructor(private readonly prisma: PrismaService) {}
 
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
     const config = localCypressConfig();
-    if (!config) return;
+    await this.expireInterruptedRuns(new Date())
+      .catch(() => this.logger.error('Falha ao verificar execuções interrompidas.'));
     this.timer = setInterval(() => {
-      if (this.active) return;
-      this.active = this.runNext(config)
+      if (this.polling) return;
+      this.polling = this.poll(config)
         .catch(() => this.logger.error('Falha ao consultar ou atualizar a fila local de agendamentos.'))
-        .finally(() => { this.active = undefined; });
+        .finally(() => { this.polling = undefined; });
     }, pollIntervalMs);
     this.timer.unref();
-    this.logger.log(`Executor local habilitado. Ambiente Cypress: ${config.environment}.`);
+    if (config) this.logger.log(`Executor local habilitado. Ambiente Cypress: ${config.environment}.`);
   }
 
   async onModuleDestroy(): Promise<void> {
     clearInterval(this.timer);
+    await this.polling;
     await this.active;
+  }
+
+  private async poll(config: RunnerConfig | null): Promise<void> {
+    const now = new Date();
+    if (this.activeRunId) {
+      await this.prisma.schedule.updateMany({
+        where: {
+          id: this.activeRunId, runStatus: ScheduleRunStatus.RUNNING,
+          runHeartbeatAt: { gt: new Date(now.getTime() - heartbeatTimeoutMs) },
+        },
+        data: { runHeartbeatAt: now },
+      });
+    }
+    await this.expireInterruptedRuns(now);
+    if (!config || this.active) return;
+
+    this.active = this.runNext(config)
+      .catch(() => this.logger.error('Falha ao iniciar ou finalizar o agendamento local.'))
+      .finally(() => {
+        this.activeRunId = undefined;
+        this.active = undefined;
+      });
+  }
+
+  private async expireInterruptedRuns(now: Date): Promise<void> {
+    const expired = {
+      runStatus: ScheduleRunStatus.RUNNING,
+      OR: [{ runHeartbeatAt: null }, { runHeartbeatAt: { lte: new Date(now.getTime() - heartbeatTimeoutMs) } }],
+    } satisfies Prisma.ScheduleWhereInput;
+    const schedules = await this.prisma.schedule.findMany({
+      where: expired, select: { id: true, reportEmailStatus: true, reportPublishStatus: true },
+    });
+    for (const schedule of schedules) {
+      const result = await this.prisma.schedule.updateMany({
+        where: { ...expired, id: schedule.id },
+        data: {
+          runStatus: ScheduleRunStatus.FAILED,
+          runFinishedAt: now, runHeartbeatAt: null, runError: interruptedRun,
+          ...(schedule.reportEmailStatus === ReportDeliveryStatus.PENDING && {
+            reportEmailStatus: ReportDeliveryStatus.SKIPPED, reportEmailError: interruptedRun,
+          }),
+          ...(schedule.reportPublishStatus === ReportDeliveryStatus.PENDING && {
+            reportPublishStatus: ReportDeliveryStatus.SKIPPED, reportPublishError: interruptedRun,
+          }),
+        },
+      });
+      if (result.count) this.logger.warn(`Agendamento ${schedule.id}: ${interruptedRun}`);
+    }
   }
 
   private async runNext(config: RunnerConfig): Promise<void> {
@@ -59,11 +113,13 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!schedule) return;
 
+    const startedAt = new Date();
     const claimed = await this.prisma.schedule.updateMany({
       where: { ...pending, id: schedule.id },
-      data: { runStatus: ScheduleRunStatus.RUNNING, runStartedAt: new Date() },
+      data: { runStatus: ScheduleRunStatus.RUNNING, runStartedAt: startedAt, runHeartbeatAt: startedAt },
     });
     if (!claimed.count) return;
+    this.activeRunId = schedule.id;
 
     this.logger.log(`Iniciando Cypress para o agendamento ${schedule.id}.`);
     const emailRequested = schedule.reportDestinations.includes(ReportDestination.EMAIL);
@@ -94,11 +150,15 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     const emailStatus = this.deliveryStatus(emailRequested, Boolean(reportRoot));
     const publishStatus = this.deliveryStatus(publishRequested, Boolean(reportRoot && schedule.reportJiraUrl));
     const missingReport = 'A execução não gerou um novo relatório para enviar.';
-    await this.prisma.schedule.update({
-      where: { id: schedule.id },
+    const finishedAt = new Date();
+    const finished = await this.prisma.schedule.updateMany({
+      where: {
+        id: schedule.id, runStatus: ScheduleRunStatus.RUNNING,
+        runHeartbeatAt: { gt: new Date(finishedAt.getTime() - heartbeatTimeoutMs) },
+      },
       data: {
         runStatus: error ? ScheduleRunStatus.FAILED : ScheduleRunStatus.PASSED,
-        runFinishedAt: new Date(), runExitCode: exitCode, runError: error,
+        runFinishedAt: finishedAt, runHeartbeatAt: null, runExitCode: exitCode, runError: error,
         runSummary: summary ?? Prisma.DbNull,
         reportEmailStatus: emailStatus,
         reportEmailError: emailStatus === ReportDeliveryStatus.SKIPPED ? missingReport : null,
@@ -107,6 +167,8 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
           ? reportRoot ? 'O agendamento não tem um link da tarefa do Jira.' : missingReport : null,
       },
     });
+    if (!finished.count) return;
+    this.activeRunId = undefined;
     if (error) this.logger.warn(`Agendamento ${schedule.id}: ${error}`);
     else this.logger.log(`Agendamento ${schedule.id} concluído.`);
     if (reportRoot && emailStatus === ReportDeliveryStatus.SENDING) {

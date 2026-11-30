@@ -9,6 +9,7 @@ const { PrismaService } = require('../dist/prisma.service');
 const origin = 'http://localhost:4200';
 const projects = [];
 const prisma = {
+  schedule: { findMany: async () => [] },
   project: {
     findMany: async () => [...projects].reverse(),
     findUnique: async ({ where: { id } }) => projects.find((project) => project.id === id) ?? null,

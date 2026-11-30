@@ -101,6 +101,7 @@ model Schedule {
   runEnvironment String? @db.VarChar(16)
   runStatus ScheduleRunStatus?
   runStartedAt DateTime? @db.Timestamptz(3)
+  runHeartbeatAt DateTime? @db.Timestamptz(3)
   runFinishedAt DateTime? @db.Timestamptz(3)
   runExitCode Int?
   runError String? @db.VarChar(300)

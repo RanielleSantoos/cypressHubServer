@@ -52,6 +52,7 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
         electronRunAsNode: Boolean(process.env.ELECTRON_RUN_AS_NODE),
       }) + '\\n');
       if (process.argv.includes('electron')) {
+        setTimeout(() => {}, 7_000);
         mkdirSync('cypress/reports', { recursive: true });
         writeFileSync('cypress/reports/index.json', JSON.stringify({
           stats: { passes: 2, failures: 1, pending: 0, skipped: 1 },
@@ -88,6 +89,20 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
     const oldSchedule = await app.get(PrismaService).schedule.create({
       data: { projectId: project.id, screenId: screens[0].id, recurrence: 'ONCE', startAt: new Date(0) },
     });
+    const prisma = app.get(PrismaService);
+    const startedAt = new Date(Date.now() - 60_000);
+    const running = {
+      projectId: project.id, screenId: screens[0].id, recurrence: 'ONCE', startAt: startedAt,
+      runStatus: 'RUNNING', runStartedAt: startedAt, runEnvironment: 'qas',
+    };
+    const abandoned = await prisma.schedule.create({
+      data: {
+        ...running, runHeartbeatAt: startedAt, reportDestinations: ['EMAIL', 'CONFLUENCE'],
+        reportEmailStatus: 'PENDING', reportPublishStatus: 'PENDING',
+      },
+    });
+    const legacy = await prisma.schedule.create({ data: running });
+    const responsive = await prisma.schedule.create({ data: { ...running, runHeartbeatAt: new Date() } });
     const reportJiraUrl = 'https://evolog.atlassian.net/browse/EVOLOG-123';
     const schedule = await request(workspace + '/schedules', 'POST', 201, {
       startAt: new Date(Date.now() + 500).toISOString(), recurrence: 'ONCE', screenIds: [screens[0].id],
@@ -97,12 +112,31 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
 
     const deadline = Date.now() + 25_000;
     let result;
+    let heartbeatRenewed = false;
     do {
       await wait(200);
       const { schedules } = await request(workspace, 'GET', 200);
       assert.equal(schedules.find(({ id }) => id === oldSchedule.id).runStatus, null);
       result = schedules.find(({ id }) => id === schedule.id);
+      if (!heartbeatRenewed && result.runStatus === 'RUNNING') {
+        const execution = await prisma.schedule.findUniqueOrThrow({ where: { id: schedule.id } });
+        heartbeatRenewed = execution.runHeartbeatAt > execution.runStartedAt;
+      }
     } while (['PENDING', 'SENDING'].includes(result.reportPublishStatus) && Date.now() < deadline);
+
+    assert.ok(heartbeatRenewed);
+    const { schedules } = await request(workspace, 'GET', 200);
+    for (const { id } of [abandoned, legacy]) {
+      const interrupted = schedules.find((item) => item.id === id);
+      assert.equal(interrupted.runStatus, 'FAILED');
+      assert.match(interrupted.runError, /execução interrompida/i);
+      assert.ok(Date.parse(interrupted.runFinishedAt) > startedAt.getTime());
+      assert.equal(interrupted.runExitCode, null);
+    }
+    const abandonedResult = schedules.find(({ id }) => id === abandoned.id);
+    assert.equal(abandonedResult.reportEmailStatus, 'SKIPPED');
+    assert.equal(abandonedResult.reportPublishStatus, 'SKIPPED');
+    assert.equal(schedules.find(({ id }) => id === responsive.id).runStatus, 'RUNNING');
 
     assert.equal(result.runStatus, 'FAILED', result.runError);
     assert.equal(result.runExitCode, 1);
