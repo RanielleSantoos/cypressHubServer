@@ -7,7 +7,7 @@ const screenFields = { id: true, name: true, route: true, sourceDirectory: true 
 const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true } as const;
 const byName = [{ name: 'asc' }, { id: 'asc' }] as const;
 const scheduleFields = {
-  id: true, startAt: true, recurrence: true, screenId: true, testId: true,
+  id: true, startAt: true, recurrence: true, browser: true, reportDestinations: true, screenId: true, testId: true,
   screenTargets: { select: { screenId: true }, orderBy: { screenId: 'asc' } },
 } as const satisfies Prisma.ScheduleSelect;
 

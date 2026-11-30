@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Recurrence } from '@prisma/client';
+import { Recurrence, ReportDestination, ScheduleBrowser } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 
@@ -39,6 +39,18 @@ export class CreateScheduleDto {
   @ApiProperty({ enum: Recurrence })
   @IsEnum(Recurrence)
   recurrence!: Recurrence;
+
+  @ApiPropertyOptional({ enum: ScheduleBrowser, default: ScheduleBrowser.CHROME })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsEnum(ScheduleBrowser)
+  browser?: ScheduleBrowser;
+
+  @ApiPropertyOptional({ enum: ReportDestination, isArray: true, uniqueItems: true, default: [] })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(ReportDestination, { each: true })
+  reportDestinations?: ReportDestination[];
 
   @ApiPropertyOptional({ format: 'uuid', type: String, nullable: true })
   @IsOptional()
@@ -93,6 +105,12 @@ export class ScheduleDto {
 
   @ApiProperty({ enum: Recurrence })
   recurrence!: Recurrence;
+
+  @ApiProperty({ enum: ScheduleBrowser })
+  browser!: ScheduleBrowser;
+
+  @ApiProperty({ enum: ReportDestination, isArray: true, uniqueItems: true })
+  reportDestinations!: ReportDestination[];
 
   @ApiProperty({ format: 'uuid', type: String, nullable: true })
   screenId!: string | null;

@@ -27,6 +27,8 @@ Em **Casos de teste**, selecione **Módulo** e **Tela** para carregar os casos v
 
 Em **Agendamentos**, selecione um módulo para carregar seus menus e telas. Use **Menu** para filtrar a lista e marque uma ou mais telas do módulo. Selecione a data, a hora e a frequência para registrar o planejamento. A futura integração deverá disparar automaticamente os specs das telas selecionadas na data e hora agendadas.
 
+Escolha Chrome, Edge, Firefox ou Electron e marque os destinos do relatório. Para e-mail exclusivo, marque apenas **E-mail**. Para os três canais, marque também **Anexo no Jira** e **Confluence**. Se nenhum estiver marcado, o registro fica sem envio previsto. A lista de horários mostra as preferências salvas. O executor e o envio automático ainda precisam ser integrados.
+
 Enquanto o worker está pendente, use o Cypress diretamente no repositório. Para uma execução confirmada em homologação, o script headless existente aceita a variável `ENVIRONMENT` e o caminho relativo exibido no Hub.
 
 ```bash

@@ -58,6 +58,8 @@ test('persiste telas, testes e agendamentos com isolamento por projeto', async (
     const schedule = await request(path + '/schedules', 'POST', 201, {
       startAt: date(3600000), recurrence: 'WEEKLY', testId: scenario.id,
     });
+    assert.equal(schedule.browser, 'CHROME');
+    assert.deepEqual(schedule.reportDestinations, []);
 
     assert.deepEqual(await request(path, 'GET', 200), { screens: [screen], tests: [scenario], schedules: [schedule] });
     assert.deepEqual(await request(otherPath, 'GET', 200), { screens: [], tests: [], schedules: [] });
@@ -78,8 +80,20 @@ test('persiste telas, testes e agendamentos com isolamento por projeto', async (
       await request(path + '/schedules', 'POST', 400, { ...timing, screenIds });
     }
     await request(path + '/schedules', 'POST', 400, { ...timing, screenId: screen.id, screenIds: [second.id] });
-    const multi = await request(path + '/schedules', 'POST', 201, { ...timing, screenIds: [screen.id, second.id] });
+    for (const invalid of [
+      { browser: 'SAFARI' }, { browser: null }, { reportDestinations: 'EMAIL' },
+      { reportDestinations: null }, { reportDestinations: ['EMAIL', 'EMAIL'] },
+      { reportDestinations: ['EMAIL', 'SMS'] },
+    ]) {
+      await request(path + '/schedules', 'POST', 400, { ...timing, screenIds: [screen.id], ...invalid });
+    }
+    const multi = await request(path + '/schedules', 'POST', 201, {
+      ...timing, screenIds: [screen.id, second.id], browser: 'FIREFOX',
+      reportDestinations: ['EMAIL', 'JIRA', 'CONFLUENCE'],
+    });
     assert.equal(multi.screenId, null);
+    assert.equal(multi.browser, 'FIREFOX');
+    assert.deepEqual(multi.reportDestinations, ['EMAIL', 'JIRA', 'CONFLUENCE']);
     assert.deepEqual([...multi.screenIds].sort(), [screen.id, second.id].sort());
     const verified = await request(path, 'GET', 200);
     assert.deepEqual(verified.schedules, [multi]);

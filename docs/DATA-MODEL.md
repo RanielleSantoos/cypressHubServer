@@ -24,3 +24,5 @@ As chaves estrangeiras compostas usam o UUID do projeto junto com o UUID da tela
 A chave opcional `Project.integrationKey` fixa o projeto apresentado pelo Angular. O catálogo usa `Screen.sourceDirectory` e `TestCase.specPath` como chaves lógicas únicas por projeto. A rota das telas importadas é opcional. A flag `specAvailable` representa a presença do arquivo na última sincronização. Consulte [ADR 0004](adr/0004-catalogo-local-evolog.md).
 
 `ScheduleScreen` associa uma ou mais telas de um mesmo módulo a um agendamento. A chave primária impede repetir a tela no mesmo horário registrado e as chaves estrangeiras compostas vinculam o agendamento e a tela ao mesmo projeto. Excluir um agendamento remove seus vínculos. Os campos legados de alvo permanecem disponíveis para registros existentes. Consulte [ADR 0005](adr/0005-consulta-e-agendamento-por-tela.md).
+
+`Schedule.browser` guarda o navegador solicitado. `Schedule.reportDestinations` guarda a lista de destinos selecionados. A migração atribui Chrome e nenhum destino aos agendamentos anteriores. Consulte [ADR 0007](adr/0007-preferencias-de-agendamento.md).

@@ -43,6 +43,8 @@ Use o prefixo `/api/projects/{projectId}/workspace` com o UUID do projeto. Os al
 
 As frequências aceitas são `ONCE`, `DAILY` e `WEEKLY`. Na consulta de casos por tela, um UUID de tela que pertence a outro projeto retorna 404. Crie um agendamento de telas com `screenIds`, uma lista não vazia de UUIDs únicos, do mesmo módulo e do mesmo projeto. Vincular telas de outro módulo ou projeto retorna 400. A resposta inclui `screenIds`. Para consultas e clientes antigos, `screenId`, `testId` e o alvo de todo o projeto continuam disponíveis. Excluir um teste vinculado a um agendamento retorna 409.
 
+O agendamento aceita `browser` (`CHROME`, `EDGE`, `FIREFOX` ou `ELECTRON`) e `reportDestinations` (lista de valores únicos entre `EMAIL`, `JIRA` e `CONFLUENCE`). São opcionais na criação e sempre devolvidos na consulta. O padrão é `CHROME` com lista vazia. Uma lista vazia significa sem envio.
+
 ## Integração local do Cypress
 
 | Método | Rota | Resultado |
