@@ -1,8 +1,10 @@
 import { BadRequestException, Controller, DefaultValuePipe, Get, NotFoundException, Param, ParseBoolPipe, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiOkResponse, ApiProduces, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { open, readdir, realpath, stat } from 'node:fs/promises';
+import { open, realpath } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { agentReportsDirectory, decodeReportPath, isInside, localReportsDirectory, scanReports } from './cypress-reports-files';
+import { remoteCypressEnabled } from './evolog-project';
 
 class CypressReportDto {
   @ApiProperty()
@@ -15,27 +17,20 @@ class CypressReportDto {
   updatedAt!: string;
 }
 
-const isInside = (root: string, path: string) => {
-  const distance = relative(root, path);
-  return distance !== '' && distance !== '..' && !distance.startsWith('..' + sep) && !isAbsolute(distance);
-};
-const isPdf = (file: string) => extname(file).toLowerCase() === '.pdf';
-
 async function reportsDirectory(): Promise<string | null> {
+  if (remoteCypressEnabled()) {
+    return realpath(agentReportsDirectory()).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+  }
   const configured = process.env.CYPRESS_PROJECT_DIR?.trim();
   if (!configured || !isAbsolute(configured)) {
-    throw new BadRequestException('Configure CYPRESS_PROJECT_DIR para visualizar os relatórios.');
+    throw new BadRequestException('Configure CYPRESS_PROJECT_DIR para visualizar os relat?rios.');
   }
-  const root = await realpath(configured).catch(() => null);
-  if (!root) throw new BadRequestException('Não foi possível acessar o projeto Cypress configurado.');
-  const directory = await realpath(join(root, 'cypress', 'relatorios')).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new BadRequestException('Não foi possível acessar a pasta de relatórios.');
+  return localReportsDirectory(configured).catch((error: Error) => {
+    throw new BadRequestException(error.message);
   });
-  if (directory && !isInside(root, directory)) {
-    throw new BadRequestException('A pasta de relatórios deve permanecer dentro do projeto Cypress.');
-  }
-  return directory;
 }
 
 @ApiTags('Relatórios Cypress')
@@ -47,31 +42,9 @@ export class CypressReportsController {
     const directory = await reportsDirectory();
     if (!directory) return [];
 
-    const reports: CypressReportDto[] = [];
-    const scan = async (folder: string): Promise<void> => {
-      const files = await readdir(folder, { withFileTypes: true });
-      for (const file of files) {
-        if (file.name.startsWith('.')) continue;
-        const path = join(folder, file.name);
-        if (file.isDirectory()) {
-          await scan(path);
-          continue;
-        }
-        if (!file.isFile() || !isPdf(file.name)) continue;
-        const metadata = await stat(path).catch((error: unknown) => {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-          throw error;
-        });
-        if (!metadata?.isFile()) continue;
-        const reportPath = relative(directory, path).split(sep).join('/');
-        reports.push({
-          id: Buffer.from(reportPath).toString('base64url'),
-          path: reportPath,
-          updatedAt: metadata.mtime.toISOString(),
-        });
-      }
-    };
-    await scan(directory);
+    const reports = (await scanReports(directory)).map(({ path, updatedAt }) => ({
+      id: Buffer.from(path).toString('base64url'), path, updatedAt,
+    }));
     return reports.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.path.localeCompare(right.path));
   }
 
@@ -83,11 +56,9 @@ export class CypressReportsController {
     @Query('download', new DefaultValuePipe(false), ParseBoolPipe) download: boolean,
     @Res({ passthrough: true }) response: ServerResponse,
   ): Promise<StreamableFile> {
-    const path = /^[A-Za-z0-9_-]+$/.test(id) ? Buffer.from(id, 'base64url').toString('utf8') : '';
+    const path = decodeReportPath(id);
+    if (!path) throw new NotFoundException('Relat?rio n?o encontrado.');
     const sections = path.split('/');
-    if (!isPdf(path) || sections.some((part) => !part || part.startsWith('.') || /[\\:\u0000]/.test(part))) {
-      throw new NotFoundException('Relatório não encontrado.');
-    }
 
     const directory = await reportsDirectory();
     if (!directory) throw new NotFoundException('Relatório não encontrado.');

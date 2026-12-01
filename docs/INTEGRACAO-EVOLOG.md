@@ -42,11 +42,43 @@ ENVIRONMENT=qas npm run cy:run -- --spec 'cypress/e2e/caminho/do-teste.cy.js'
 
 O projeto carrega `.env` antes de `.env-qas`. Confirme os destinos efetivos de homologação e a autorização para executar a spec antes de iniciar. As execuções manuais no terminal são observadas no Cypress.
 
-## Integração do worker
+## Executar em duas máquinas
 
-O modelo de execução isola código Cypress e navegador em um worker Docker. A API envia à fila o identificador do agendamento ou da execução manual, ambiente aprovado, navegador e caminho relativo da spec. O worker usa a configuração do repositório e recebe os segredos por ambiente. Ele reporta duração, status e evidências à API. A fila Redis/BullMQ, o disparo recorrente e o histórico fazem parte dessa etapa de execução. Dashboard e Relatórios usam os dados retornados pelo worker.
+O Hub mantém a API, o PostgreSQL e o histórico. O agente roda ao lado do `evologcypress` e inicia as conexões HTTP. Os clientes continuam usando `POST /api/cypress/runs` e `GET /api/cypress/runs/{id}`. Os agendamentos avulsos entram na mesma fila.
 
-Consulte as decisões de infraestrutura e dados em [Implantação](DEPLOYMENT-SPEC.md) e [Checklist de go-live](GO-LIVE-CHECKLIST.md).
+Use estas variáveis no `.env` da máquina do Hub.
+
+```dotenv
+CYPRESS_EXECUTION_MODE=remote
+CYPRESS_RUN_ENV=qas
+CYPRESS_AGENT_TOKEN=<mesmo-token-do-agente>
+CYPRESS_AGENT_REPORT_DIR=C:/dados/cypress-agent-reports
+```
+
+Gere um token aleatório de 32 bytes e copie o mesmo valor para as duas máquinas. O diretório de relatórios é opcional e usa `.cypress-agent-reports` ao lado do processo por padrão. Use um volume persistente se o Hub for executado em um contêiner.
+
+Publique a origem HTTPS do Hub na rede acessível ao agente. Se houver um proxy exclusivo para o agente, encaminhe `/api/cypress/agent/` para o Hub e mantenha o restante da API na rede usada pelo frontend. Configure o proxy para aceitar uploads de até 20 MiB. O agente usa um token Bearer e aceita HTTP somente em loopback para testes locais.
+
+Na máquina de testes, mantenha o `evologcypress` com dependências, binário do Cypress e navegador instalados. Copie a pasta `dist` gerada por `npm run build` do `cypressHubServer` para essa máquina. Salve as variáveis a seguir em `.env.agent`, ao lado de `dist`.
+
+```dotenv
+CYPRESS_HUB_URL=https://hub.exemplo.interno
+CYPRESS_AGENT_TOKEN=<mesmo-token-do-hub>
+CYPRESS_RUN_ENV=qas
+CYPRESS_PROJECT_DIR=C:/Projetos/Cypress/evologcypress
+```
+
+Inicie o Hub com `npm start`. Execute o comando abaixo na máquina de testes com Node.js 24.
+
+```powershell
+node --env-file=.env.agent dist/cypress/cypress-agent.js
+```
+
+Em uma cópia completa do backend, o comando equivalente é `npm run start:agent`. O agente sincroniza o catálogo ao iniciar e a cada minuto. O botão **Sincronizar catálogo** solicita uma atualização na próxima consulta do agente. A API responde 503 se ele não atualizar em até 30 segundos.
+
+O agente mantém uma execução por vez, envia heartbeat durante o processamento e devolve o resultado do Mochawesome e o estado dos envios. PDFs novos ou atualizados durante a execução são transferidos ao Hub e ficam disponíveis na tela **Relatórios**. O limite é 20 MiB por PDF. Falhas na transferência de arquivos ficam no log do agente.
+
+Se um agente parar enquanto roda um teste, a API marca a execução como interrompida após expirar o heartbeat. As próximas execuções pendentes podem ser assumidas por um agente ativo. Para voltar ao modo local, use `CYPRESS_EXECUTION_MODE=local` e configure `CYPRESS_PROJECT_DIR` no Hub.
 
 ## Relatórios e execuções fora da Agenda
 

@@ -87,7 +87,18 @@ test('Swagger descreve as rotas estável e versionada', async () => {
   const { paths, components } = await response.json();
   assert.ok(paths['/api/projects'].post);
   assert.ok(paths['/api/v1/projects/{id}'].get);
+  assert.ok(paths['/api/cypress/runs'].post.responses['202']);
+  assert.ok(paths['/api/v1/cypress/runs/{id}'].get.responses['200']);
   assert.ok(components.schemas.ProjectDto);
+});
+
+test('valida o corpo da execução Cypress antes de acessar o banco', async () => {
+  for (const body of [{}, { testId: 'inválido' }, { testId: randomUUID(), spec: '../teste.cy.js' }]) {
+    const response = await fetch(url + '/api/cypress/runs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 400);
+  }
 });
 
 test('cadastra, lista e consulta um projeto pelo UUID', async () => {

@@ -44,6 +44,10 @@ npm run db:generate && npm run db:start && npm run db:migrate && npm run build &
 
 No Hub, sincronize o catálogo, selecione uma tela em **Agendamentos**, marque **Uma vez** e informe um horário futuro. Mantenha a API rodando e abra a execução em **Execuções dos testes** para ver os totais, os motivos das falhas e os envios de relatório. Veja os [detalhes da execução local](docs/INTEGRACAO-EVOLOG.md#execução-local-por-agendamento).
 
+Para disparar o Cypress sob demanda, envie `POST /api/cypress/runs` com o ID de uma tela ou teste do catálogo. Consulte o resultado em `GET /api/cypress/runs/{id}`. No modo padrão, o Cypress roda na máquina da API. [Exemplo de chamada](docs/API-SPEC.md#integração-local-do-cypress).
+
+Para instalar o Hub e o Cypress em máquinas diferentes, use o [modo remoto com agente](docs/INTEGRACAO-EVOLOG.md#executar-em-duas-máquinas).
+
 ### Encerrar a execução
 
 Pressione **Ctrl+C** no terminal do frontend e depois no terminal do backend. Para parar também o PostgreSQL portátil, execute o comando abaixo no Git Bash após encerrar a API.

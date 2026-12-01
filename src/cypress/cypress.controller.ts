@@ -1,14 +1,14 @@
-import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Post } from '@nestjs/common';
+import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Post, ServiceUnavailableException } from '@nestjs/common';
 import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { PrismaService } from '../prisma.service';
 import { discoverSpecs, DiscoveredSpec } from './discover-specs';
-import { evologIntegrationKey } from './evolog-project';
+import { configuredRunEnvironment, evologIntegrationKey, remoteCypressEnabled } from './evolog-project';
 
 const projectFields = { id: true, name: true } as const;
 
-class CatalogDto {
+export class CatalogDto {
   @ApiProperty({ type: 'object', properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } } })
   project!: { id: string; name: string };
 
@@ -24,6 +24,8 @@ class CatalogDto {
 
 @Injectable()
 export class CypressCatalogService {
+  private remoteSync?: { result: Promise<CatalogDto>; resolve: (catalog: CatalogDto) => void };
+
   constructor(private readonly prisma: PrismaService) {}
 
   async status(): Promise<CatalogDto> {
@@ -32,10 +34,12 @@ export class CypressCatalogService {
       this.prisma.testCase.count({ where: { projectId: project.id, specPath: { not: null }, specAvailable: true } }),
       this.prisma.screen.count({ where: { projectId: project.id } }),
     ]);
-    return { project, configured: Boolean(process.env.CYPRESS_PROJECT_DIR?.trim()), specs, screens };
+    const configured = remoteCypressEnabled() ? Boolean(configuredRunEnvironment()) : Boolean(process.env.CYPRESS_PROJECT_DIR?.trim());
+    return { project, configured, specs, screens };
   }
 
   async sync(): Promise<CatalogDto> {
+    if (remoteCypressEnabled()) return this.requestRemoteSync();
     const root = process.env.CYPRESS_PROJECT_DIR?.trim();
     if (!root || !isAbsolute(root)) {
       throw new BadRequestException('Configure CYPRESS_PROJECT_DIR com o caminho absoluto do evologCypress.');
@@ -54,6 +58,33 @@ export class CypressCatalogService {
     } catch {
       throw new BadRequestException('Não foi possível ler o projeto Cypress configurado. Confira a pasta e as permissões.');
     }
+    return this.saveSpecs(specs);
+  }
+
+  get remoteSyncRequested(): boolean {
+    return Boolean(this.remoteSync);
+  }
+
+  private requestRemoteSync(): Promise<CatalogDto> {
+    if (!configuredRunEnvironment()) throw new ServiceUnavailableException('Configure o agente Cypress no Hub.');
+    if (this.remoteSync) return this.remoteSync.result;
+
+    let complete!: (catalog: CatalogDto) => void;
+    const result = new Promise<CatalogDto>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new ServiceUnavailableException('O agente Cypress não respondeu à sincronização.')), 30_000);
+      timeout.unref();
+      complete = (catalog) => {
+        clearTimeout(timeout);
+        resolve(catalog);
+      };
+    }).finally(() => {
+      this.remoteSync = undefined;
+    });
+    this.remoteSync = { result, resolve: complete };
+    return result;
+  }
+
+  async saveSpecs(specs: DiscoveredSpec[]): Promise<CatalogDto> {
     if (!specs.length) throw new BadRequestException('Nenhum spec encontrado em cypress/e2e.');
     if (specs.some((spec) => spec.path.length > 1000)) throw new BadRequestException('O caminho de um spec excede 1000 caracteres.');
 
@@ -87,7 +118,9 @@ export class CypressCatalogService {
       });
     }, { timeout: 15000 });
 
-    return this.status();
+    const catalog = await this.status();
+    this.remoteSync?.resolve(catalog);
+    return catalog;
   }
 
   private async project(): Promise<CatalogDto['project']> {

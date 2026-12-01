@@ -30,16 +30,7 @@ export class CreateTestDto extends NameDto {
   screenId?: string | null;
 }
 
-export class CreateScheduleDto {
-  @ApiProperty({ format: 'date-time' })
-  @IsISO8601({ strict: true, strictSeparator: true })
-  @Matches(/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/)
-  startAt!: string;
-
-  @ApiProperty({ enum: Recurrence })
-  @IsEnum(Recurrence)
-  recurrence!: Recurrence;
-
+export class RunCypressDto {
   @ApiPropertyOptional({ enum: ScheduleBrowser, default: ScheduleBrowser.CHROME })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsEnum(ScheduleBrowser)
@@ -76,6 +67,17 @@ export class CreateScheduleDto {
   @IsOptional()
   @IsUUID('4')
   testId?: string | null;
+}
+
+export class CreateScheduleDto extends RunCypressDto {
+  @ApiProperty({ format: 'date-time' })
+  @IsISO8601({ strict: true, strictSeparator: true })
+  @Matches(/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/)
+  startAt!: string;
+
+  @ApiProperty({ enum: Recurrence })
+  @IsEnum(Recurrence)
+  recurrence!: Recurrence;
 }
 
 export class ScreenDto extends NameDto {

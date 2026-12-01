@@ -55,11 +55,25 @@ Quando o Mochawesome gera um relatório desta execução, `runSummary` apresenta
 |---|---|---|
 | GET | `/api/cypress` | Projeto evologCypress, presença da configuração e contagem de telas e specs disponíveis |
 | POST | `/api/cypress/sync` | Sincroniza as specs por caminho e devolve os totais atualizados. A origem vem do ambiente do backend. |
+| POST | `/api/cypress/runs` | 202 · coloca uma execução imediata na fila local e devolve o registro com `id` e `runStatus: PENDING` |
+| GET | `/api/cypress/runs/{id}` | 200 · consulta o status e o resultado da execução pelo UUID |
 
 Após a sincronização, telas inferidas incluem `sourceDirectory` e podem ter `route` nula. Casos importados incluem `specPath` e `specAvailable`. O catálogo preserva os registros associados quando a spec desaparece. Remover um caso importado pelo endpoint de testes retorna 409.
+
+Para disparar pelo `POST /api/cypress/runs`, informe exatamente um alvo do catálogo (`testId`, `screenId` ou `screenIds`). Use os IDs de `GET /api/projects/{projectId}/workspace` após sincronizar o catálogo. `browser`, `reportDestinations` e `reportJiraUrl` seguem as mesmas regras dos agendamentos. A API responde 503 se a configuração do executor estiver incompleta.
+
+O executor verifica a fila a cada cinco segundos. O Cypress roda na máquina do backend no modo local ou na máquina do agente no modo remoto. Consulte o `id` retornado até `runStatus` chegar a `PASSED` ou `FAILED`. A resposta segue o formato dos agendamentos e inclui o resumo do Mochawesome quando disponível. [Configuração das duas máquinas](INTEGRACAO-EVOLOG.md#executar-em-duas-máquinas).
+
+```powershell
+$body = @{ testId = '<UUID do teste importado>'; browser = 'ELECTRON' } | ConvertTo-Json
+$run = Invoke-RestMethod http://localhost:3000/api/cypress/runs -Method Post -ContentType 'application/json' -Body $body
+Invoke-RestMethod "http://localhost:3000/api/cypress/runs/$($run.id)"
+```
 
 ## Relatórios locais
 
 - `GET /api/cypress/reports` lista os PDFs de `cypress/relatorios` com caminho relativo e horário de modificação.
 - `GET /api/cypress/reports/{id}` fornece o PDF para o visualizador da tela Relatórios. Use o identificador emitido pela listagem.
 - `GET /api/cypress/reports/{id}?download=true` envia o mesmo PDF como anexo com o nome original do arquivo.
+
+No modo remoto, essas rotas servem os PDFs transferidos pelo agente. O caminho retornado inclui o ID da execução.

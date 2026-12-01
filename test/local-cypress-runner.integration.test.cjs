@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
 const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -13,7 +14,7 @@ const { AppModule } = require('../dist/app.module');
 const { configure } = require('../dist/configure');
 const { PrismaService } = require('../dist/prisma.service');
 
-test('dispara um agendamento local uma vez e persiste o resultado', async () => {
+test('persiste execuções do Cypress local e do agente remoto via API', async () => {
   const database = URL.parse(process.env.DATABASE_URL ?? '');
   assert.ok(database?.protocol === 'postgresql:' && ['localhost', '127.0.0.1', '[::1]'].includes(database.hostname)
     && database.pathname === '/cypress_hub_dev'
@@ -25,6 +26,7 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
   database.searchParams.set('schema', schema);
   const root = await mkdtemp(join(tmpdir(), 'hub-cypress-'));
   let app;
+  let agent;
   try {
     await promisify(execFile)(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy'], {
       env: { ...process.env, DATABASE_URL: database.href },
@@ -54,6 +56,8 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
       if (process.argv.includes('electron')) {
         setTimeout(() => {}, 7_000);
         mkdirSync('cypress/reports', { recursive: true });
+        mkdirSync('cypress/relatorios', { recursive: true });
+        writeFileSync('cypress/relatorios/Execucao.pdf', '%PDF-1.7\\nfixture');
         writeFileSync('cypress/reports/index.json', JSON.stringify({
           stats: { passes: 2, failures: 1, pending: 0, skipped: 1 },
           results: [{ suites: [{ tests: [
@@ -72,7 +76,7 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
     app = await NestFactory.create(AppModule, { logger: false });
     configure(app, 'http://localhost:4200');
     await app.listen(0, '127.0.0.1');
-    const base = (await app.getUrl()) + '/api';
+    let base = (await app.getUrl()) + '/api';
 
     async function request(path, method, expected, body) {
       const response = await fetch(base + path, {
@@ -85,7 +89,7 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
 
     const { project } = await request('/cypress/sync', 'POST', 200);
     const workspace = `/projects/${project.id}/workspace`;
-    const { screens } = await request(workspace, 'GET', 200);
+    const { screens, tests } = await request(workspace, 'GET', 200);
     const oldSchedule = await app.get(PrismaService).schedule.create({
       data: { projectId: project.id, screenId: screens[0].id, recurrence: 'ONCE', startAt: new Date(0) },
     });
@@ -160,21 +164,93 @@ test('dispara um agendamento local uma vez e persiste o resultado', async () => 
       { command: 'report:publish', args: ['--confluence', reportJiraUrl], environment: 'qas' },
     ]);
 
-    const stale = await request(workspace + '/schedules', 'POST', 201, {
-      startAt: new Date(Date.now() + 500).toISOString(), recurrence: 'ONCE', screenIds: [screens[0].id],
-      browser: 'CHROME', reportDestinations: ['EMAIL'],
+    await request('/cypress/runs/' + oldSchedule.id, 'GET', 404);
+    await request('/cypress/runs', 'POST', 400, { screenId: screens[0].id, testId: tests[0].id });
+    const requestedAt = Date.now();
+    const stale = await request('/cypress/runs', 'POST', 202, {
+      testId: tests[0].id, browser: 'CHROME', reportDestinations: ['EMAIL'],
     });
+    assert.equal(stale.runStatus, 'PENDING');
+    assert.equal(stale.runEnvironment, 'qas');
+    assert.equal(stale.recurrence, 'ONCE');
+    assert.ok(Date.parse(stale.startAt) >= requestedAt);
     const staleDeadline = Date.now() + 15_000;
     do {
       await wait(200);
-      const { schedules } = await request(workspace, 'GET', 200);
-      result = schedules.find(({ id }) => id === stale.id);
+      result = await request('/v1/cypress/runs/' + stale.id, 'GET', 200);
     } while (['PENDING', 'SENDING'].includes(result.reportEmailStatus) && Date.now() < staleDeadline);
+    assert.equal(result.runStatus, 'FAILED');
+    assert.equal(result.runExitCode, 1);
     assert.equal(result.reportEmailStatus, 'SKIPPED', result.reportEmailError);
     assert.equal(result.runSummary, null);
+    const completedRuns = (await readFile(join(root, 'runs.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(completedRuns, [runs[0], {
+      ...runs[0], args: ['run', '--posix-exit-codes', '--browser', 'chrome', '--spec', spec],
+    }]);
     assert.equal((await readFile(join(root, 'deliveries.jsonl'), 'utf8')).trim().split('\n').length, 2);
+
+    await prisma.schedule.update({ where: { id: responsive.id }, data: { runHeartbeatAt: startedAt } });
+    await app.close();
+    const token = randomUUID();
+    process.env.CYPRESS_EXECUTION_MODE = 'remote';
+    process.env.CYPRESS_AGENT_TOKEN = token;
+    process.env.CYPRESS_AGENT_REPORT_DIR = join(root, 'hub-reports');
+    delete process.env.CYPRESS_PROJECT_DIR;
+    app = await NestFactory.create(AppModule, { logger: false });
+    configure(app, 'http://localhost:4200');
+    await app.listen(0, '127.0.0.1');
+    const remoteOrigin = await app.getUrl();
+    base = remoteOrigin + '/api';
+
+    await request('/cypress/agent/claim', 'POST', 401);
+    const headers = { Authorization: `Bearer ${token}`, 'X-Cypress-Environment': 'qas' };
+    assert.equal((await fetch(base + '/cypress/agent/claim', {
+      method: 'POST', headers: { ...headers, 'X-Cypress-Environment': 'dev' },
+    })).status, 403);
+
+    agent = spawn(process.execPath, [require.resolve('../dist/cypress/cypress-agent')], {
+      env: { ...process.env, DATABASE_URL: '', CYPRESS_HUB_URL: remoteOrigin, CYPRESS_PROJECT_DIR: root },
+      stdio: 'inherit', windowsHide: true,
+    });
+    const extraSpec = 'cypress/e2e/apenas-api.cy.js';
+    await writeFile(join(root, extraSpec), '');
+    const remoteCatalog = await request('/cypress/sync', 'POST', 200);
+    assert.equal(remoteCatalog.specs, 2);
+    const queued = await request('/cypress/runs', 'POST', 202, {
+      testId: tests[0].id, browser: 'ELECTRON', reportDestinations: ['EMAIL'],
+    });
+    const remoteDeadline = Date.now() + 25_000;
+    let remoteHeartbeat = false;
+    do {
+      await wait(200);
+      result = await request('/cypress/runs/' + queued.id, 'GET', 200);
+      if (!remoteHeartbeat && result.runStatus === 'RUNNING') {
+        const active = await app.get(PrismaService).schedule.findUniqueOrThrow({ where: { id: queued.id } });
+        remoteHeartbeat = active.runHeartbeatAt > active.runStartedAt;
+        if (remoteHeartbeat) {
+          const competing = await fetch(base + '/cypress/agent/claim', { method: 'POST', headers });
+          assert.deepEqual(await competing.json(), { job: null });
+        }
+      }
+    } while (['PENDING', 'RUNNING'].includes(result.runStatus) && Date.now() < remoteDeadline);
+    assert.ok(remoteHeartbeat);
+    assert.equal(result.runStatus, 'FAILED', result.runError);
+    assert.equal(result.runError, 'Nenhum registro encontrado.');
+    assert.equal(result.runSummary.passed, 2);
+    assert.equal(result.reportEmailStatus, 'SENT', result.reportEmailError);
+    const [pdf] = await request('/cypress/reports', 'GET', 200);
+    assert.equal(pdf?.path, queued.id + '/Execucao.pdf');
+    const file = await fetch(base + '/cypress/reports/' + pdf.id);
+    assert.equal(file.status, 200);
+    assert.match(await file.text(), /^%PDF-/);
+    assert.equal((await fetch(base + `/cypress/agent/runs/${queued.id}/heartbeat`, { method: 'POST', headers })).status, 409);
   } finally {
     try {
+      if (agent && agent.exitCode === null && agent.signalCode === null) {
+        const closed = once(agent, 'close');
+        agent.kill();
+        await closed;
+      }
       if (app) await app.close();
       await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     } finally {

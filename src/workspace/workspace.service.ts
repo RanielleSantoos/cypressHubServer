@@ -1,8 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, Recurrence, ReportDeliveryStatus, ReportDestination, ScheduleRunStatus } from '@prisma/client';
-import { evologIntegrationKey, localCypressConfig } from '../cypress/evolog-project';
+import { configuredRunEnvironment, evologIntegrationKey } from '../cypress/evolog-project';
 import { PrismaService } from '../prisma.service';
-import { CreateScheduleDto, CreateScreenDto, CreateTestDto, RunSummaryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
+import { CreateScheduleDto, CreateScreenDto, CreateTestDto, RunCypressDto, RunSummaryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
 
 const screenFields = { id: true, name: true, route: true, sourceDirectory: true } as const;
 const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true } as const;
@@ -70,13 +70,43 @@ export class WorkspaceService {
 
   async createSchedule(projectId: string, input: CreateScheduleDto): Promise<ScheduleDto> {
     const project = await this.requireProject(projectId);
+    const { recurrence, startAt: requestedStart, ...target } = input;
+    const startAt = new Date(requestedStart);
+    if (!Number.isFinite(startAt.getTime()) || startAt.getTime() <= Date.now()) {
+      throw new BadRequestException('Informe uma data futura.');
+    }
+    const environment = project.integrationKey === evologIntegrationKey && recurrence === Recurrence.ONCE
+      && (target.screenIds || target.screenId || target.testId) ? configuredRunEnvironment() : undefined;
+    return this.writeSchedule(projectId, target, startAt, recurrence, environment);
+  }
+
+  async enqueueCypressRun(input: RunCypressDto): Promise<ScheduleDto> {
+    if (!input.screenIds && !input.screenId && !input.testId) {
+      throw new BadRequestException('Selecione uma tela ou um teste do catálogo.');
+    }
+    const environment = configuredRunEnvironment();
+    if (!environment) throw new ServiceUnavailableException('Configure o executor Cypress e o CYPRESS_RUN_ENV.');
+    const project = await this.prisma.project.findUnique({
+      where: { integrationKey: evologIntegrationKey }, select: { id: true },
+    });
+    if (!project) throw new NotFoundException('Projeto evologCypress indisponível. Aplique as migrations locais.');
+    return this.writeSchedule(project.id, input, new Date(), Recurrence.ONCE, environment);
+  }
+
+  async getCypressRun(id: string): Promise<ScheduleDto> {
+    const schedule = await this.prisma.schedule.findUnique({
+      where: { id, project: { integrationKey: evologIntegrationKey }, runStatus: { not: null } }, select: scheduleFields,
+    });
+    if (!schedule) throw new NotFoundException('Execução do Cypress não encontrada.');
+    return toScheduleDto(schedule);
+  }
+
+  private async writeSchedule(
+    projectId: string, input: RunCypressDto, startAt: Date, recurrence: Recurrence, environment?: string,
+  ): Promise<ScheduleDto> {
     const { screenIds, ...target } = input;
     if ([target.testId, target.screenId, screenIds].filter(Boolean).length > 1) {
       throw new BadRequestException('Escolha apenas um tipo de alvo.');
-    }
-    const startAt = new Date(input.startAt);
-    if (!Number.isFinite(startAt.getTime()) || startAt.getTime() <= Date.now()) {
-      throw new BadRequestException('Informe uma data futura.');
     }
     if (screenIds) {
       const screens = await this.prisma.screen.findMany({
@@ -91,17 +121,14 @@ export class WorkspaceService {
       await this.checkReferences(projectId, target.screenId, target.testId);
     }
 
-    const config = localCypressConfig();
-    const scheduleLocally = config && project.integrationKey === evologIntegrationKey
-      && input.recurrence === Recurrence.ONCE && (screenIds || target.screenId || target.testId);
     const publish = input.reportDestinations?.some((destination) => destination !== ReportDestination.EMAIL);
-    if (scheduleLocally && publish && !input.reportJiraUrl) {
+    if (environment && publish && !input.reportJiraUrl) {
       throw new BadRequestException('Informe o link da tarefa do Jira para publicar o relatório.');
     }
     const data = {
-      projectId, ...target, startAt,
-      ...(scheduleLocally && {
-        runEnvironment: config.environment,
+      projectId, ...target, startAt, recurrence,
+      ...(environment && {
+        runEnvironment: environment,
         runStatus: ScheduleRunStatus.PENDING,
         reportEmailStatus: input.reportDestinations?.includes(ReportDestination.EMAIL) ? ReportDeliveryStatus.PENDING : null,
         reportPublishStatus: publish ? ReportDeliveryStatus.PENDING : null,

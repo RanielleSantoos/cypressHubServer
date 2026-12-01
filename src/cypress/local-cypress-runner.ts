@@ -1,16 +1,13 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
-import { Prisma, ReportDeliveryStatus, ReportDestination, ScheduleBrowser, ScheduleRunStatus } from '@prisma/client';
-import { spawn } from 'node:child_process';
-import { access, realpath, stat } from 'node:fs/promises';
-import { delimiter, dirname, join } from 'node:path';
+import { Prisma, ReportDeliveryStatus, ReportDestination, ScheduleRunStatus } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { discoverSpecs } from './discover-specs';
-import { evologIntegrationKey, localCypressConfig } from './evolog-project';
+import { CypressExecutor, CypressRunError, RunnerConfig, runFailure } from './cypress-executor';
+import { evologIntegrationKey, localCypressConfig, remoteCypressEnabled } from './evolog-project';
 import { readMochawesomeSummary } from './mochawesome-summary';
 
 const pollIntervalMs = 5_000;
 const heartbeatTimeoutMs = 30_000;
-const interruptedRun = 'Execução interrompida. O executor local parou de responder.';
+const interruptedRun = 'Execução interrompida. O executor Cypress parou de responder.';
 
 const targetFields = {
   id: true, projectId: true, browser: true, testId: true, screenId: true, reportDestinations: true, reportJiraUrl: true,
@@ -18,13 +15,11 @@ const targetFields = {
 } as const satisfies Prisma.ScheduleSelect;
 
 type Target = Prisma.ScheduleGetPayload<{ select: typeof targetFields }>;
-type RunnerConfig = NonNullable<ReturnType<typeof localCypressConfig>>;
-
-class CypressRunError extends Error {}
 
 @Injectable()
 export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(LocalCypressRunner.name);
+  private readonly executor = new CypressExecutor();
   private timer?: NodeJS.Timeout;
   private polling?: Promise<void>;
   private active?: Promise<void>;
@@ -33,7 +28,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
   constructor(private readonly prisma: PrismaService) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const config = localCypressConfig();
+    const config = remoteCypressEnabled() ? null : localCypressConfig();
     await this.expireInterruptedRuns(new Date())
       .catch(() => this.logger.error('Falha ao verificar execuções interrompidas.'));
     this.timer = setInterval(() => {
@@ -100,25 +95,63 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  private async runNext(config: RunnerConfig): Promise<void> {
+  async claimRemote(environment: string) {
+    const schedule = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE "integrationKey" = ${evologIntegrationKey} FOR UPDATE`;
+      const busy = await tx.schedule.findFirst({
+        where: { project: { integrationKey: evologIntegrationKey }, runStatus: ScheduleRunStatus.RUNNING }, select: { id: true },
+      });
+      return busy ? null : this.claim(environment, tx);
+    });
+    if (!schedule) return null;
+
+    const { id, browser, reportDestinations, reportJiraUrl } = schedule;
+    try {
+      return { id, browser, reportDestinations, reportJiraUrl, specs: await this.findSpecs(schedule), error: null };
+    } catch (error) {
+      return {
+        id, browser, reportDestinations, reportJiraUrl, specs: [],
+        error: error instanceof CypressRunError ? error.message : 'Falha ao consultar os specs do catálogo.',
+      };
+    }
+  }
+
+  async updateRemoteRun(id: string, environment: string, data: Prisma.ScheduleUpdateManyMutationInput): Promise<boolean> {
+    const now = new Date();
+    const result = await this.prisma.schedule.updateMany({
+      where: {
+        id, project: { integrationKey: evologIntegrationKey }, runEnvironment: environment,
+        runStatus: ScheduleRunStatus.RUNNING, runHeartbeatAt: { gt: new Date(now.getTime() - heartbeatTimeoutMs) },
+      },
+      data,
+    });
+    return result.count === 1;
+  }
+
+  private async claim(environment: string, db: Prisma.TransactionClient): Promise<Target | null> {
     const pending = {
       runStatus: ScheduleRunStatus.PENDING,
-      runEnvironment: config.environment,
+      runEnvironment: environment,
       project: { integrationKey: evologIntegrationKey },
       startAt: { lte: new Date() },
     } satisfies Prisma.ScheduleWhereInput;
 
-    const schedule = await this.prisma.schedule.findFirst({
+    const schedule = await db.schedule.findFirst({
       where: pending, orderBy: [{ startAt: 'asc' }, { id: 'asc' }], select: targetFields,
     });
-    if (!schedule) return;
+    if (!schedule) return null;
 
     const startedAt = new Date();
-    const claimed = await this.prisma.schedule.updateMany({
+    const claimed = await db.schedule.updateMany({
       where: { ...pending, id: schedule.id },
       data: { runStatus: ScheduleRunStatus.RUNNING, runStartedAt: startedAt, runHeartbeatAt: startedAt },
     });
-    if (!claimed.count) return;
+    return claimed.count ? schedule : null;
+  }
+
+  private async runNext(config: RunnerConfig): Promise<void> {
+    const schedule = await this.claim(config.environment, this.prisma);
+    if (!schedule) return;
     this.activeRunId = schedule.id;
 
     this.logger.log(`Iniciando Cypress para o agendamento ${schedule.id}.`);
@@ -134,15 +167,11 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     let error: string | null = null;
     try {
       const specs = await this.findSpecs(schedule);
-      const result = await this.launch(config, schedule.browser, specs);
+      const result = await this.executor.launch(config, schedule.browser, specs);
       exitCode = result.exitCode;
       summary = result.summary;
       if (summary) reportRoot = result.root;
-      if (exitCode !== 0) {
-        error = summary?.failures[0]?.message ?? (summary?.failed
-          ? `${summary.failed} teste(s) falharam. O relatório não detalhou a causa.`
-          : 'O Cypress encerrou com erro sem registrar a causa no relatório.');
-      }
+      error = runFailure(exitCode, summary);
     } catch (cause) {
       error = cause instanceof CypressRunError ? cause.message : 'Falha ao preparar a execução local do Cypress.';
     }
@@ -198,37 +227,6 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     return tests.flatMap(({ specPath }) => specPath === null ? [] : [specPath]);
   }
 
-  private async launch(config: RunnerConfig, browser: ScheduleBrowser, specs: string[]) {
-    const root = await realpath(config.root).catch(() => null);
-    if (!root) throw new CypressRunError('Não foi possível acessar CYPRESS_PROJECT_DIR.');
-    const e2e = join(root, 'cypress', 'e2e');
-    const cli = join(root, 'node_modules', 'cypress', 'bin', 'cypress');
-    if (await realpath(e2e).catch(() => null) !== e2e) {
-      throw new CypressRunError('Não foi possível ler a pasta cypress/e2e do evologCypress.');
-    }
-    await access(cli).catch(() => { throw new CypressRunError('Instale as dependências do evologCypress com npm ci.'); });
-
-    const available = new Set((await discoverSpecs(root)).map(({ path }) => path));
-    // Cypress treats --spec as a comma-separated list of glob patterns.
-    if (specs.some((spec) => !available.has(spec) || /[,\\*?\[\]{}()!]/.test(spec))) {
-      throw new CypressRunError('Um spec foi movido ou tem um nome incompatível. Confira os arquivos e sincronize o catálogo.');
-    }
-
-    const reportPath = join(root, 'cypress', 'reports', 'index.json');
-    const previousReport = await this.reportVersion(reportPath);
-    const args = [cli, 'run', '--posix-exit-codes', '--browser', browser.toLowerCase(), '--spec', specs.join(',')];
-    const exitCode = await this.childProcess(process.execPath, args, root, config.environment, 'Cypress');
-    const currentReport = await this.reportVersion(reportPath);
-    const summary = currentReport && currentReport !== previousReport
-      ? await readMochawesomeSummary(reportPath).catch(() => null) : null;
-    return { root, exitCode, summary };
-  }
-
-  private async reportVersion(path: string): Promise<string | null> {
-    const report = await stat(path).catch(() => null);
-    return report?.isFile() && report.size > 0 ? `${report.mtimeMs}:${report.ctimeMs}:${report.size}` : null;
-  }
-
   private deliveryStatus(requested: boolean, ready: boolean): ReportDeliveryStatus | null {
     if (!requested) return null;
     return ready ? ReportDeliveryStatus.SENDING : ReportDeliveryStatus.SKIPPED;
@@ -238,18 +236,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     scheduleId: string, root: string, environment: string, script: 'report:email' | 'report:publish', scriptArgs: string[] = [],
   ): Promise<void> {
     this.logger.log(`Executando npm run ${script} para o agendamento ${scheduleId}.`);
-    const windows = process.platform === 'win32';
-    const command = windows ? process.execPath : 'npm';
-    const args = windows ? [join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')] : [];
-    args.push('run', script);
-    if (scriptArgs.length) args.push('--', ...scriptArgs);
-    let error: string | null = null;
-    try {
-      const code = await this.childProcess(command, args, root, environment, script);
-      if (code !== 0) error = `${script} terminou com código ${code}. Os detalhes do envio estão no log da API.`;
-    } catch (cause) {
-      error = cause instanceof CypressRunError ? cause.message : `Falha ao executar ${script}.`;
-    }
+    const error = await this.executor.deliverReport(root, environment, script, scriptArgs);
     const status = error ? ReportDeliveryStatus.FAILED : ReportDeliveryStatus.SENT;
     await this.prisma.schedule.update({
       where: { id: scheduleId },
@@ -261,22 +248,4 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     else this.logger.log(`${script} concluído para o agendamento ${scheduleId}.`);
   }
 
-  private childProcess(command: string, args: string[], root: string, environment: string, label: string): Promise<number> {
-    // The IDE can set ELECTRON_RUN_AS_NODE, which prevents Cypress from starting Electron.
-    const excludedEnv = new Set(['DATABASE_URL', 'ELECTRON_RUN_AS_NODE', 'ENVIRONMENT', 'PATH']);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !excludedEnv.has(name.toUpperCase())));
-    env.ENVIRONMENT = environment;
-    const path = Object.entries(process.env).find(([name]) => name.toUpperCase() === 'PATH')?.[1];
-    env.PATH = path ? `${dirname(process.execPath)}${delimiter}${path}` : dirname(process.execPath);
-    return new Promise((resolve, reject) => {
-      const child = spawn(command, args, {
-        cwd: root, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
-      });
-      child.once('error', () => reject(new CypressRunError(`Não foi possível iniciar ${label}.`)));
-      child.once('close', (code) => {
-        if (code === null) reject(new CypressRunError(`O processo ${label} foi interrompido.`));
-        else resolve(code);
-      });
-    });
-  }
 }

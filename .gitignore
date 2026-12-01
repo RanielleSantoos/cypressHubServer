@@ -1,5 +1,6 @@
 node_modules/
 .postgres-local/
+.cypress-agent-reports/
 dist/
 coverage/
 .env
