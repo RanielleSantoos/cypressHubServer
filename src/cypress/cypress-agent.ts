@@ -91,6 +91,7 @@ async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promi
     emailStatus: null, emailError: null, publishStatus: null, publishError: null,
   };
   const email = job.reportDestinations.includes('EMAIL');
+  const issues = { dev: job.reportJiraUrl, qa: job.reportQaJiraUrl ?? null };
   const flags = [
     ...(job.reportDestinations.includes('JIRA') ? ['--jira'] : []),
     ...(job.reportDestinations.includes('CONFLUENCE') ? ['--confluence'] : []),
@@ -117,14 +118,17 @@ async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promi
     await renew();
     const missingReport = 'A execução não gerou um novo relatório para enviar.';
     if (email) {
-      result.emailError = reportRoot ? await executor.deliverReport(reportRoot, config.environment, 'report:email') : missingReport;
+      result.emailError = reportRoot ? (await executor.deliverReport(reportRoot, config.environment, 'report:email', [], issues)).error : missingReport;
       result.emailStatus = reportRoot ? (result.emailError ? 'FAILED' : 'SENT') : 'SKIPPED';
     }
     if (flags.length) {
       const { reportJiraUrl } = job;
       if (reportRoot && reportJiraUrl) {
         await renew();
-        result.publishError = await executor.deliverReport(reportRoot, config.environment, 'report:publish', [...flags, reportJiraUrl]);
+        const delivery = await executor.deliverReport(reportRoot, config.environment, 'report:publish', [...flags, reportJiraUrl], issues);
+        result.publishError = delivery.error;
+        result.jiraAttachmentStatus = delivery.jiraAttachmentStatus;
+        result.jiraCommentStatus = delivery.jiraCommentStatus;
         result.publishStatus = result.publishError ? 'FAILED' : 'SENT';
       } else {
         result.publishStatus = 'SKIPPED';

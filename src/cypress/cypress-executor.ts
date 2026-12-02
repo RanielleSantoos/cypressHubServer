@@ -2,10 +2,13 @@ import type { ScheduleBrowser } from '@prisma/client';
 import { spawn } from 'node:child_process';
 import { access, realpath, stat } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import type { AgentDeliveryStatus } from './cypress-agent-protocol';
 import { discoverSpecs } from './discover-specs';
 import { readMochawesomeSummary } from './mochawesome-summary';
 
 export type RunnerConfig = { root: string; environment: string };
+export type ReportIssues = { dev: string | null; qa: string | null };
 export class CypressRunError extends Error {}
 
 export type RunSummary = NonNullable<Awaited<ReturnType<typeof readMochawesomeSummary>>>;
@@ -51,23 +54,41 @@ export class CypressExecutor {
 
   async deliverReport(
     root: string, environment: string, script: 'report:email' | 'report:publish', scriptArgs: string[] = [],
-  ): Promise<string | null> {
+    issues?: ReportIssues,
+  ): Promise<{ error: string | null; jiraAttachmentStatus: AgentDeliveryStatus | null; jiraCommentStatus: AgentDeliveryStatus | null }> {
     const windows = process.platform === 'win32';
     const command = windows ? process.execPath : 'npm';
     const args = windows ? [join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')] : [];
     args.push('run', script);
     if (scriptArgs.length) args.push('--', ...scriptArgs);
     let error: string | null = null;
+    let jiraAttachmentStatus: AgentDeliveryStatus | null = null;
+    let jiraCommentStatus: AgentDeliveryStatus | null = null;
+    const trackJira = script === 'report:publish' && scriptArgs.includes('--jira');
     try {
-      const code = await this.childProcess(command, args, root, environment, script);
+      const code = await this.childProcess(command, args, root, environment, script, {
+        CYPRESS_HUB_REPORT_DEV_JIRA_URL: issues?.dev ?? '',
+        CYPRESS_HUB_REPORT_QA_JIRA_URL: issues?.qa ?? '',
+        CYPRESS_HUB_REPORT_JIRA_STEPS: trackJira ? '1' : '',
+      }, trackJira ? (line) => {
+        const event = /^CYPRESS_HUB_JIRA (attachments|comment) (SENT|FAILED|SKIPPED)$/.exec(line);
+        if (!event) return false;
+        const status = event[2] as AgentDeliveryStatus;
+        if (event[1] === 'attachments') jiraAttachmentStatus = status;
+        else jiraCommentStatus = status;
+        return true;
+      } : undefined);
       if (code !== 0) error = `${script} terminou com código ${code}. Consulte o log do executor para detalhes.`;
     } catch (cause) {
       error = cause instanceof CypressRunError ? cause.message : `Falha ao executar ${script}.`;
     }
-    return error;
+    return { error, jiraAttachmentStatus, jiraCommentStatus };
   }
 
-  private childProcess(command: string, args: string[], root: string, environment: string, label: string): Promise<number> {
+  private childProcess(
+    command: string, args: string[], root: string, environment: string, label: string, overrides?: NodeJS.ProcessEnv,
+    consumeOutput?: (line: string) => boolean,
+  ): Promise<number> {
     // The IDE can set ELECTRON_RUN_AS_NODE, which prevents Cypress from starting Electron.
     const excludedEnv = new Set(['CYPRESS_AGENT_TOKEN', 'DATABASE_URL', 'ELECTRON_RUN_AS_NODE', 'ENVIRONMENT', 'PATH']);
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !excludedEnv.has(name.toUpperCase())));
@@ -76,8 +97,13 @@ export class CypressExecutor {
     env.PATH = path ? `${dirname(process.execPath)}${delimiter}${path}` : dirname(process.execPath);
     return new Promise((resolve, reject) => {
       const child = spawn(command, args, {
-        cwd: root, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
+        cwd: root, env: { ...env, ...overrides }, windowsHide: true, stdio: ['ignore', consumeOutput ? 'pipe' : 'inherit', 'inherit'],
       });
+      if (child.stdout && consumeOutput) {
+        createInterface({ input: child.stdout }).on('line', (line) => {
+          if (!consumeOutput(line)) console.log(line);
+        });
+      }
       child.once('error', () => reject(new CypressRunError(`Não foi possível iniciar ${label}.`)));
       child.once('close', (code) => {
         if (code === null) reject(new CypressRunError(`O processo ${label} foi interrompido.`));

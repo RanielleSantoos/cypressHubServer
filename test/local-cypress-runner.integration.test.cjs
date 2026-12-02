@@ -42,7 +42,13 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     await writeFile(join(root, 'delivery.cjs'), `
       require('node:fs').appendFileSync('deliveries.jsonl', JSON.stringify({
         command: process.env.npm_lifecycle_event, args: process.argv.slice(2), environment: process.env.ENVIRONMENT,
+        dev: process.env.CYPRESS_HUB_REPORT_DEV_JIRA_URL, qa: process.env.CYPRESS_HUB_REPORT_QA_JIRA_URL,
       }) + '\\n');
+      if (process.env.CYPRESS_HUB_REPORT_JIRA_STEPS === '1') {
+        console.log('CYPRESS_HUB_JIRA attachments SENT');
+        console.log('CYPRESS_HUB_JIRA comment FAILED');
+        process.exitCode = 1;
+      }
     `);
     await writeFile(join(root, 'cypress.config.js'), '');
     await writeFile(join(root, spec), '');
@@ -108,9 +114,10 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     const legacy = await prisma.schedule.create({ data: running });
     const responsive = await prisma.schedule.create({ data: { ...running, runHeartbeatAt: new Date() } });
     const reportJiraUrl = 'https://evolog.atlassian.net/browse/EVOLOG-123';
+    const reportQaJiraUrl = 'https://evolog.atlassian.net/browse/EVOLOG-456';
     const schedule = await request(workspace + '/schedules', 'POST', 201, {
       startAt: new Date(Date.now() + 500).toISOString(), recurrence: 'ONCE', screenIds: [screens[0].id],
-      browser: 'ELECTRON', reportDestinations: ['EMAIL', 'CONFLUENCE'], reportJiraUrl,
+      browser: 'ELECTRON', reportDestinations: ['EMAIL', 'JIRA', 'CONFLUENCE'], reportJiraUrl, reportQaJiraUrl,
     });
     assert.equal(schedule.runStatus, 'PENDING');
 
@@ -150,7 +157,9 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
       failures: [{ name: 'Filtro Remetente', message: 'Nenhum registro encontrado.' }], notRunTests: ['Filtro Produto'],
     });
     assert.equal(result.reportEmailStatus, 'SENT', result.reportEmailError);
-    assert.equal(result.reportPublishStatus, 'SENT', result.reportPublishError);
+    assert.equal(result.reportPublishStatus, 'FAILED');
+    assert.equal(result.reportJiraAttachmentStatus, 'SENT');
+    assert.equal(result.reportJiraCommentStatus, 'FAILED');
     assert.ok(Date.parse(result.runStartedAt) >= Date.parse(schedule.startAt));
     assert.ok(Date.parse(result.runFinishedAt) >= Date.parse(result.runStartedAt));
     const runs = (await readFile(join(root, 'runs.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
@@ -160,8 +169,8 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     }]);
     const deliveries = (await readFile(join(root, 'deliveries.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
     assert.deepEqual(deliveries, [
-      { command: 'report:email', args: [], environment: 'qas' },
-      { command: 'report:publish', args: ['--confluence', reportJiraUrl], environment: 'qas' },
+      { command: 'report:email', args: [], environment: 'qas', dev: reportJiraUrl, qa: reportQaJiraUrl },
+      { command: 'report:publish', args: ['--jira', '--confluence', reportJiraUrl], environment: 'qas', dev: reportJiraUrl, qa: reportQaJiraUrl },
     ]);
 
     await request('/cypress/runs/' + oldSchedule.id, 'GET', 404);

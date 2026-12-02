@@ -7,6 +7,7 @@ export interface AgentJob {
   specs: string[];
   reportDestinations: ReportDestination[];
   reportJiraUrl: string | null;
+  reportQaJiraUrl?: string | null;
   error: string | null;
 }
 
@@ -20,4 +21,6 @@ export interface AgentResult {
   emailError: string | null;
   publishStatus: AgentDeliveryStatus | null;
   publishError: string | null;
+  jiraAttachmentStatus?: AgentDeliveryStatus | null;
+  jiraCommentStatus?: AgentDeliveryStatus | null;
 }

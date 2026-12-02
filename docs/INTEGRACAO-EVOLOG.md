@@ -1,6 +1,6 @@
 # Projeto evologCypress
 
-O Hub abre no projeto **evologCypress**. As telas, os casos, a documentação e os agendamentos do menu lateral usam o mesmo catálogo.
+O Hub abre no projeto **evologCypress**. As telas, os casos e os agendamentos do menu lateral usam o mesmo catálogo.
 
 ## Conectar no Windows
 
@@ -29,7 +29,7 @@ No `.env` do backend, defina `CYPRESS_RUN_ENV=qas` ou `CYPRESS_RUN_ENV=dev` e re
 
 Em **Agendamentos**, selecione um módulo, marque uma ou mais telas e escolha **Uma vez** com um horário futuro. Escolha Chrome, Edge, Firefox ou Electron. O executor consulta a fila a cada cinco segundos e roda os specs disponíveis das telas selecionadas, um agendamento por vez. Abra uma execução na Agenda para ver os totais, os cenários que falharam, os que ficaram sem executar e o estado dos envios.
 
-Quando a execução gera um novo relatório, **E-mail** executa `npm run report:email`. **Anexo no Jira** e **Confluence** executam `npm run report:publish` apenas para os destinos marcados. Informe o link da tarefa do Jira ao selecionar um desses destinos. O envio usa as credenciais e os destinatários configurados no evologCypress e pode ocorrer mesmo quando algum teste falha.
+Quando a execução gera um novo relatório, **E-mail** executa `npm run report:email`. **Publicar no Jira** anexa os PDFs e comenta os totais no **Jira do Dev**. **Confluence** publica os relatórios na página do módulo e usa a mesma tarefa do Dev como referência. Informe a chave ou o link dessa tarefa para esses destinos. O **Jira do QA** é opcional e aparece no PDF de falhas junto ao campo do Dev. O envio usa as credenciais e os destinatários configurados no evologCypress e pode ocorrer mesmo quando algum teste falha.
 
 Somente agendamentos avulsos criados após habilitar o executor entram na fila local. Agendamentos diários, semanais e anteriores continuam como planejamento. Se a API estiver parada no horário, as execuções pendentes do ambiente configurado são retomadas ao iniciar. Uma execução interrompida pelo encerramento forçado da API pode permanecer em `RUNNING`. Para evitar repetir testes com efeitos já aplicados, crie outro agendamento depois de conferir o resultado no Cypress.
 

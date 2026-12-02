@@ -50,6 +50,13 @@ export class RunCypressDto {
   @Matches(/^https:\/\/evolog\.atlassian\.net\/browse\/[A-Z][A-Z0-9_]*-\d+\/?$/i)
   reportJiraUrl?: string;
 
+  @ApiPropertyOptional({ example: 'https://evolog.atlassian.net/browse/EVOLOG-67890' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(250)
+  @Matches(/^https:\/\/evolog\.atlassian\.net\/browse\/[A-Z][A-Z0-9_]*-\d+\/?$/i)
+  reportQaJiraUrl?: string;
+
   @ApiPropertyOptional({ format: 'uuid', type: String, nullable: true })
   @IsOptional()
   @IsUUID('4')
@@ -179,6 +186,9 @@ export class ScheduleDto {
   @ApiProperty({ type: String, nullable: true })
   reportJiraUrl!: string | null;
 
+  @ApiProperty({ type: String, nullable: true })
+  reportQaJiraUrl!: string | null;
+
   @ApiProperty({ enum: ReportDeliveryStatus, nullable: true })
   reportEmailStatus!: ReportDeliveryStatus | null;
 
@@ -190,6 +200,12 @@ export class ScheduleDto {
 
   @ApiProperty({ type: String, nullable: true })
   reportPublishError!: string | null;
+
+  @ApiProperty({ enum: ReportDeliveryStatus, nullable: true })
+  reportJiraAttachmentStatus!: ReportDeliveryStatus | null;
+
+  @ApiProperty({ enum: ReportDeliveryStatus, nullable: true })
+  reportJiraCommentStatus!: ReportDeliveryStatus | null;
 }
 
 export class WorkspaceDto {

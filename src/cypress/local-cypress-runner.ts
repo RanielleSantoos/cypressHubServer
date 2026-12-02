@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Prisma, ReportDeliveryStatus, ReportDestination, ScheduleRunStatus } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { CypressExecutor, CypressRunError, RunnerConfig, runFailure } from './cypress-executor';
+import { CypressExecutor, CypressRunError, ReportIssues, RunnerConfig, runFailure } from './cypress-executor';
 import { evologIntegrationKey, localCypressConfig, remoteCypressEnabled } from './evolog-project';
 import { readMochawesomeSummary } from './mochawesome-summary';
 
@@ -11,6 +11,7 @@ const interruptedRun = 'Execução interrompida. O executor Cypress parou de res
 
 const targetFields = {
   id: true, projectId: true, browser: true, testId: true, screenId: true, reportDestinations: true, reportJiraUrl: true,
+  reportQaJiraUrl: true,
   screenTargets: { select: { screenId: true } },
 } as const satisfies Prisma.ScheduleSelect;
 
@@ -105,12 +106,12 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!schedule) return null;
 
-    const { id, browser, reportDestinations, reportJiraUrl } = schedule;
+    const { id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl } = schedule;
     try {
-      return { id, browser, reportDestinations, reportJiraUrl, specs: await this.findSpecs(schedule), error: null };
+      return { id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl, specs: await this.findSpecs(schedule), error: null };
     } catch (error) {
       return {
-        id, browser, reportDestinations, reportJiraUrl, specs: [],
+        id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl, specs: [],
         error: error instanceof CypressRunError ? error.message : 'Falha ao consultar os specs do catálogo.',
       };
     }
@@ -156,6 +157,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
 
     this.logger.log(`Iniciando Cypress para o agendamento ${schedule.id}.`);
     const emailRequested = schedule.reportDestinations.includes(ReportDestination.EMAIL);
+    const issues = { dev: schedule.reportJiraUrl, qa: schedule.reportQaJiraUrl };
     const publishFlags = [
       ...(schedule.reportDestinations.includes(ReportDestination.JIRA) ? ['--jira'] : []),
       ...(schedule.reportDestinations.includes(ReportDestination.CONFLUENCE) ? ['--confluence'] : []),
@@ -201,10 +203,10 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     if (error) this.logger.warn(`Agendamento ${schedule.id}: ${error}`);
     else this.logger.log(`Agendamento ${schedule.id} concluído.`);
     if (reportRoot && emailStatus === ReportDeliveryStatus.SENDING) {
-      await this.deliverReport(schedule.id, reportRoot, config.environment, 'report:email');
+      await this.deliverReport(schedule.id, reportRoot, config.environment, 'report:email', issues);
     }
     if (reportRoot && schedule.reportJiraUrl && publishStatus === ReportDeliveryStatus.SENDING) {
-      await this.deliverReport(schedule.id, reportRoot, config.environment, 'report:publish', [...publishFlags, schedule.reportJiraUrl]);
+      await this.deliverReport(schedule.id, reportRoot, config.environment, 'report:publish', issues, [...publishFlags, schedule.reportJiraUrl]);
     }
   }
 
@@ -233,16 +235,21 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async deliverReport(
-    scheduleId: string, root: string, environment: string, script: 'report:email' | 'report:publish', scriptArgs: string[] = [],
+    scheduleId: string, root: string, environment: string, script: 'report:email' | 'report:publish',
+    issues: ReportIssues, scriptArgs: string[] = [],
   ): Promise<void> {
     this.logger.log(`Executando npm run ${script} para o agendamento ${scheduleId}.`);
-    const error = await this.executor.deliverReport(root, environment, script, scriptArgs);
+    const { error, jiraAttachmentStatus, jiraCommentStatus } =
+      await this.executor.deliverReport(root, environment, script, scriptArgs, issues);
     const status = error ? ReportDeliveryStatus.FAILED : ReportDeliveryStatus.SENT;
     await this.prisma.schedule.update({
       where: { id: scheduleId },
       data: script === 'report:email'
         ? { reportEmailStatus: status, reportEmailError: error }
-        : { reportPublishStatus: status, reportPublishError: error },
+        : {
+          reportPublishStatus: status, reportPublishError: error,
+          reportJiraAttachmentStatus: jiraAttachmentStatus, reportJiraCommentStatus: jiraCommentStatus,
+        },
     });
     if (error) this.logger.warn(`Agendamento ${scheduleId}: ${error}`);
     else this.logger.log(`${script} concluído para o agendamento ${scheduleId}.`);

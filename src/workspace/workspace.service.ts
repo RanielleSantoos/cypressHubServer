@@ -10,8 +10,9 @@ const byName = [{ name: 'asc' }, { id: 'asc' }] as const;
 const scheduleFields = {
   id: true, startAt: true, recurrence: true, browser: true, reportDestinations: true, screenId: true, testId: true,
   runEnvironment: true, runStatus: true, runStartedAt: true, runFinishedAt: true, runExitCode: true, runError: true,
-  runSummary: true, reportJiraUrl: true, reportEmailStatus: true, reportEmailError: true,
+  runSummary: true, reportJiraUrl: true, reportQaJiraUrl: true, reportEmailStatus: true, reportEmailError: true,
   reportPublishStatus: true, reportPublishError: true,
+  reportJiraAttachmentStatus: true, reportJiraCommentStatus: true,
   screenTargets: { select: { screenId: true }, orderBy: { screenId: 'asc' } },
 } as const satisfies Prisma.ScheduleSelect;
 
@@ -123,7 +124,7 @@ export class WorkspaceService {
 
     const publish = input.reportDestinations?.some((destination) => destination !== ReportDestination.EMAIL);
     if (environment && publish && !input.reportJiraUrl) {
-      throw new BadRequestException('Informe o link da tarefa do Jira para publicar o relatório.');
+      throw new BadRequestException('Informe o link do Jira do Dev para publicar o relatório.');
     }
     const data = {
       projectId, ...target, startAt, recurrence,

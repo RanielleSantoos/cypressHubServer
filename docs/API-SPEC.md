@@ -47,7 +47,9 @@ O agendamento aceita `browser` (`CHROME`, `EDGE`, `FIREFOX` ou `ELECTRON`) e `re
 
 Em agendamentos locais do evologCypress, a resposta inclui `runEnvironment`, `runStatus` (`PENDING`, `RUNNING`, `PASSED` ou `FAILED`), `runStartedAt`, `runFinishedAt`, `runExitCode` e `runError`. Agendamentos sem execução local retornam esses campos com `null`. A exclusão de uma execução reservada pelo executor retorna 409.
 
-Quando o Mochawesome gera um relatório desta execução, `runSummary` apresenta `passed`, `failed`, `notRun`, `failures` e `notRunTests`. Os campos `reportEmailStatus` e `reportPublishStatus` acompanham a entrega e são independentes do resultado dos testes. Os destinos Jira e Confluence exigem `reportJiraUrl` na criação do agendamento local.
+Quando o Mochawesome gera um relatório desta execução, `runSummary` apresenta `passed`, `failed`, `notRun`, `failures` e `notRunTests`. Os campos `reportEmailStatus` e `reportPublishStatus` acompanham a entrega e são independentes do resultado dos testes. Os destinos Jira e Confluence exigem `reportJiraUrl` (tarefa do Dev). `reportQaJiraUrl` aceita opcionalmente o link da tarefa do QA para exibição no PDF de falhas.
+
+`reportJiraAttachmentStatus` e `reportJiraCommentStatus` registram o resultado de cada etapa no Jira quando o publicador confirma a etapa ao Hub. Uma execução antiga pode apresentar apenas `reportPublishStatus`.
 
 ## Integração local do Cypress
 
@@ -60,7 +62,7 @@ Quando o Mochawesome gera um relatório desta execução, `runSummary` apresenta
 
 Após a sincronização, telas inferidas incluem `sourceDirectory` e podem ter `route` nula. Casos importados incluem `specPath` e `specAvailable`. O catálogo preserva os registros associados quando a spec desaparece. Remover um caso importado pelo endpoint de testes retorna 409.
 
-Para disparar pelo `POST /api/cypress/runs`, informe exatamente um alvo do catálogo (`testId`, `screenId` ou `screenIds`). Use os IDs de `GET /api/projects/{projectId}/workspace` após sincronizar o catálogo. `browser`, `reportDestinations` e `reportJiraUrl` seguem as mesmas regras dos agendamentos. A API responde 503 se a configuração do executor estiver incompleta.
+Para disparar pelo `POST /api/cypress/runs`, informe exatamente um alvo do catálogo (`testId`, `screenId` ou `screenIds`). Use os IDs de `GET /api/projects/{projectId}/workspace` após sincronizar o catálogo. `browser`, `reportDestinations`, `reportJiraUrl` e `reportQaJiraUrl` seguem as mesmas regras dos agendamentos. A API responde 503 se a configuração do executor estiver incompleta.
 
 O executor verifica a fila a cada cinco segundos. O Cypress roda na máquina do backend no modo local ou na máquina do agente no modo remoto. Consulte o `id` retornado até `runStatus` chegar a `PASSED` ou `FAILED`. A resposta segue o formato dos agendamentos e inclui o resumo do Mochawesome quando disponível. [Configuração das duas máquinas](INTEGRACAO-EVOLOG.md#executar-em-duas-máquinas).
 

@@ -50,6 +50,8 @@ class AgentResultDto implements AgentResult {
   @IsOptional() @IsString() @MaxLength(300) emailError!: string | null;
   @IsOptional() @IsIn(deliveryStatuses) publishStatus!: AgentDeliveryStatus | null;
   @IsOptional() @IsString() @MaxLength(300) publishError!: string | null;
+  @IsOptional() @IsIn(deliveryStatuses) jiraAttachmentStatus?: AgentDeliveryStatus | null;
+  @IsOptional() @IsIn(deliveryStatuses) jiraCommentStatus?: AgentDeliveryStatus | null;
 }
 
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -110,6 +112,8 @@ export class CypressAgentController {
       runSummary: input.summary ? { ...input.summary, failures: input.summary.failures.map(({ name, message }) => ({ name, message })) } : Prisma.DbNull,
       reportEmailStatus: input.emailStatus ?? null, reportEmailError: input.emailError ?? null,
       reportPublishStatus: input.publishStatus ?? null, reportPublishError: input.publishError ?? null,
+      reportJiraAttachmentStatus: input.jiraAttachmentStatus ?? null,
+      reportJiraCommentStatus: input.jiraCommentStatus ?? null,
     });
     if (!updated) throw new ConflictException('A execução não está mais reservada.');
   }

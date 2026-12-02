@@ -107,10 +107,13 @@ model Schedule {
   runError String? @db.VarChar(300)
   runSummary Json?
   reportJiraUrl String? @db.VarChar(250)
+  reportQaJiraUrl String? @db.VarChar(250)
   reportEmailStatus ReportDeliveryStatus?
   reportEmailError String? @db.VarChar(300)
   reportPublishStatus ReportDeliveryStatus?
   reportPublishError String? @db.VarChar(300)
+  reportJiraAttachmentStatus ReportDeliveryStatus?
+  reportJiraCommentStatus ReportDeliveryStatus?
   project    Project    @relation(fields: [projectId], references: [id], onDelete: Restrict)
   screen     Screen?    @relation(fields: [projectId, screenId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
   test       TestCase?  @relation(fields: [projectId, testId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
