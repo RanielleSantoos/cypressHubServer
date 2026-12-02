@@ -60,7 +60,7 @@ Quando o Mochawesome gera um relatório desta execução, `runSummary` apresenta
 | POST | `/api/cypress/runs` | 202 · coloca uma execução imediata na fila local e devolve o registro com `id` e `runStatus: PENDING` |
 | GET | `/api/cypress/runs/{id}` | 200 · consulta o status e o resultado da execução pelo UUID |
 
-Após a sincronização, telas inferidas incluem `sourceDirectory` e podem ter `route` nula. Casos importados incluem `specPath` e `specAvailable`. O catálogo preserva os registros associados quando a spec desaparece. Remover um caso importado pelo endpoint de testes retorna 409.
+Após a sincronização, telas inferidas incluem `sourceDirectory` e podem ter `route` nula. Casos importados incluem `specPath`, `specAvailable` e `caseCount`. O total conta declarações `it` ou `specify`, inclusive casos registrados a partir de matrizes estáticas. `caseCount` fica nulo quando a contagem está indisponível. O catálogo preserva os registros associados quando a spec desaparece. Remover um caso importado pelo endpoint de testes retorna 409.
 
 Para disparar pelo `POST /api/cypress/runs`, informe exatamente um alvo do catálogo (`testId`, `screenId` ou `screenIds`). Use os IDs de `GET /api/projects/{projectId}/workspace` após sincronizar o catálogo. `browser`, `reportDestinations`, `reportJiraUrl` e `reportQaJiraUrl` seguem as mesmas regras dos agendamentos. A API responde 503 se a configuração do executor estiver incompleta.
 

@@ -1,0 +1,1 @@
+ALTER TABLE "TestCase" ADD COLUMN "caseCount" INTEGER;

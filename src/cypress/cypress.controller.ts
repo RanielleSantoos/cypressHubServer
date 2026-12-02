@@ -107,8 +107,8 @@ export class CypressCatalogService {
         const screenId = spec.screenDirectory ? screens.get(spec.screenDirectory) : undefined;
         await tx.testCase.upsert({
           where: { projectId_specPath: { projectId, specPath: spec.path } },
-          create: { projectId, name: spec.name, specPath: spec.path, screenId },
-          update: { specAvailable: true },
+          create: { projectId, name: spec.name, specPath: spec.path, screenId, caseCount: spec.caseCount },
+          update: { specAvailable: true, caseCount: spec.caseCount },
         });
       }
 

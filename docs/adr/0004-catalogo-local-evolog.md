@@ -1,5 +1,7 @@
 # ADR 0004 · Catálogo local do evologCypress
 
+A sincronização registra a contagem de casos declarados por spec sem executar os arquivos. A página Telas soma esses casos pela pasta da tela, inclusive quando há uma spec para cada aba. Specs com contagem indisponível deixam o total da tela indeterminado até a sincronização obter o valor.
+
 **Estado** · Aceito.
 
 Uma chave estável identifica o projeto que o Angular apresenta. A migration adota o cadastro existente com o nome evologCypress quando disponível e conserva os outros projetos para os consumidores da API existente.

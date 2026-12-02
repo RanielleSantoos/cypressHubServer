@@ -171,7 +171,10 @@ async function main(): Promise<void> {
         const { requested } = await call<{ requested: boolean }>('catalog');
         if (requested || Date.now() - lastSync >= catalogRefreshMs) {
           const specs = await discoverSpecs(config.root);
-          await call('catalog', postJson({ specs: specs.map(({ path }) => path) }));
+          await call('catalog', postJson({
+            specs: specs.map(({ path }) => path),
+            caseCounts: specs.map(({ caseCount }) => caseCount ?? null),
+          }));
           lastSync = Date.now();
         }
       } catch (error) {

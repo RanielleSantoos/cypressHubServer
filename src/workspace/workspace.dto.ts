@@ -110,6 +110,9 @@ export class TestDto extends NameDto {
 
   @ApiProperty()
   specAvailable!: boolean;
+
+  @ApiProperty({ type: Number, nullable: true })
+  caseCount!: number | null;
 }
 
 export class RunFailureDto {

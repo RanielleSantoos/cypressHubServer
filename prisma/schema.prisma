@@ -45,6 +45,7 @@ model TestCase {
   name      String     @db.VarChar(120)
   specPath  String?    @db.VarChar(1000)
   specAvailable Boolean @default(true)
+  caseCount Int?
   project   Project    @relation(fields: [projectId], references: [id], onDelete: Restrict)
   screen    Screen?    @relation(fields: [projectId, screenId], references: [projectId, id], onDelete: Restrict, onUpdate: Restrict)
   schedules Schedule[]

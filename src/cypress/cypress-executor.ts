@@ -31,7 +31,7 @@ export class CypressExecutor {
     }
     await access(cli).catch(() => { throw new CypressRunError('Instale as dependências do evologCypress com npm ci.'); });
 
-    const available = new Set((await discoverSpecs(root)).map(({ path }) => path));
+    const available = new Set((await discoverSpecs(root, { countCases: false })).map(({ path }) => path));
     // Cypress treats --spec as a comma-separated list of glob patterns.
     if (!specs.length || specs.some((spec) => !available.has(spec) || /[,\\*?\[\]{}()!]/.test(spec))) {
       throw new CypressRunError('Um spec foi movido ou tem um nome incompatível. Confira os arquivos e sincronize o catálogo.');

@@ -26,12 +26,12 @@
     "class-validator": "^0.14.2",
     "helmet": "^8.1.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "~7.8.2"
+    "rxjs": "~7.8.2",
+    "typescript": "~5.9.3"
   },
   "devDependencies": {
     "@nestjs/testing": "^11.1.0",
     "@types/node": "^24.0.0",
-    "prisma": "~6.19.0",
-    "typescript": "~5.9.3"
+    "prisma": "~6.19.0"
   }
 }

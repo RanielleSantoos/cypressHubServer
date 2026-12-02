@@ -25,6 +25,10 @@ class AgentCatalogDto {
   @MaxLength(1000, { each: true })
   @Matches(/^cypress\/e2e\/(?:[^.\/\\:\x00-\x1f][^\/\\:\x00-\x1f]*\/)*[^.\/\\:\x00-\x1f][^\/\\:\x00-\x1f]*\.cy\.(?:js|jsx|ts|tsx)$/i, { each: true })
   specs!: string[];
+
+  @IsOptional()
+  @IsArray()
+  caseCounts?: (number | null)[];
 }
 
 class FailureDto {
@@ -83,7 +87,15 @@ export class CypressAgentController {
   @Post('catalog')
   @HttpCode(200)
   saveCatalog(@Body() input: AgentCatalogDto): Promise<CatalogDto> {
-    return this.catalog.saveSpecs(input.specs.map(describeSpec));
+    const { specs, caseCounts } = input;
+    if (caseCounts && (caseCounts.length !== specs.length || caseCounts.some((count) =>
+      count !== null && (!Number.isInteger(count) || count < 0 || count > 2147483647)))) {
+      throw new BadRequestException('Envie uma contagem válida para cada spec do catálogo.');
+    }
+    return this.catalog.saveSpecs(specs.map((path, index) => ({
+      ...describeSpec(path),
+      caseCount: caseCounts?.[index],
+    })));
   }
 
   @Post('claim')

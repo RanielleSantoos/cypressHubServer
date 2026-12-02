@@ -1,11 +1,13 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join, parse, posix } from 'node:path';
+import { countSpecTests } from './count-spec-tests';
 
 export interface DiscoveredSpec {
   path: string;
   name: string;
   screenDirectory: string | null;
   screenName: string | null;
+  caseCount?: number | null;
 }
 
 const specPattern = /\.cy\.(?:js|jsx|ts|tsx)$/i;
@@ -28,7 +30,7 @@ export function describeSpec(path: string): DiscoveredSpec {
   };
 }
 
-export async function discoverSpecs(root: string): Promise<DiscoveredSpec[]> {
+export async function discoverSpecs(root: string, { countCases = true } = {}): Promise<DiscoveredSpec[]> {
   const base = 'cypress/e2e';
   const specs: DiscoveredSpec[] = [];
 
@@ -40,7 +42,9 @@ export async function discoverSpecs(root: string): Promise<DiscoveredSpec[]> {
       if (entry.isDirectory()) {
         await scan(path);
       } else if (entry.isFile() && specPattern.test(entry.name)) {
-        specs.push(describeSpec(path));
+        const spec = describeSpec(path);
+        if (countCases) spec.caseCount = countSpecTests(path, await readFile(join(root, path), 'utf8'));
+        specs.push(spec);
       }
     }
   }

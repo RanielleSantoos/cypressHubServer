@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma.service';
 import { CreateScheduleDto, CreateScreenDto, CreateTestDto, RunCypressDto, RunSummaryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
 
 const screenFields = { id: true, name: true, route: true, sourceDirectory: true } as const;
-const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true } as const;
+const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true, caseCount: true } as const;
 const byName = [{ name: 'asc' }, { id: 'asc' }] as const;
 const scheduleFields = {
   id: true, startAt: true, recurrence: true, browser: true, reportDestinations: true, screenId: true, testId: true,
