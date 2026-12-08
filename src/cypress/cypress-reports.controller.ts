@@ -13,8 +13,18 @@ class CypressReportDto {
   @ApiProperty()
   path!: string;
 
+  @ApiProperty()
+  filename!: string;
+
   @ApiProperty({ format: 'date-time' })
   updatedAt!: string;
+}
+
+function reportFilename(path: string): string {
+  const filename = basename(path);
+  const extension = filename.slice(-4);
+  const name = filename.slice(0, -4).replace(/(?:\s+-\s+[a-f0-9]{8}-[a-f0-9]{4}|\s+\(\d+\)|\s*~\s*\d+)+$/i, '').trimEnd();
+  return name ? name + extension : filename;
 }
 
 async function reportsDirectory(): Promise<string | null> {
@@ -43,7 +53,7 @@ export class CypressReportsController {
     if (!directory) return [];
 
     const reports = (await scanReports(directory)).map(({ path, updatedAt }) => ({
-      id: Buffer.from(path).toString('base64url'), path, updatedAt,
+      id: Buffer.from(path).toString('base64url'), path, filename: reportFilename(path), updatedAt,
     }));
     return reports.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.path.localeCompare(right.path));
   }
@@ -76,7 +86,7 @@ export class CypressReportsController {
       await handle.read(header, 0, header.length, 0);
       if (header.toString('ascii') !== '%PDF-') throw new BadRequestException('O arquivo não é um PDF válido.');
 
-      const filename = encodeURIComponent(basename(canonical))
+      const filename = encodeURIComponent(reportFilename(path))
         .replace(/['()*]/g, (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase());
       response.setHeader('Cache-Control', 'no-store');
       return new StreamableFile(handle.createReadStream({ start: 0 }), {

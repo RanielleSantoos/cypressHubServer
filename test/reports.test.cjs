@@ -36,6 +36,7 @@ test('lista apenas os PDFs de relatorios e serve o conteúdo para visualização
     assert.equal(reports.length, 1);
     const [pdf] = reports;
     assert.equal(pdf.path, filename);
+    assert.equal(pdf.filename, filename);
     assert.ok(Date.parse(pdf.updatedAt));
     const pdfResponse = await fetch(url + '/' + pdf.id);
     assert.equal(pdfResponse.status, 200);
@@ -49,6 +50,15 @@ test('lista apenas os PDFs de relatorios e serve o conteúdo para visualização
     assert.equal(download.headers.get('content-type'), 'application/pdf');
     assert.equal(download.headers.get('content-disposition'), "attachment; filename*=UTF-8''Relat%C3%B3rio%20%28Carga%29.pdf");
     assert.equal(await download.text(), pdfContent);
+
+    const legacyName = 'Painel de Controle - 172768cb-38fb (1).pdf';
+    await writeFile(join(pdfPath, legacyName), pdfContent);
+    const legacyReports = await (await fetch(url)).json();
+    const legacy = legacyReports.find(report => report.path === legacyName);
+    assert.equal(legacy.filename, 'Painel de Controle.pdf');
+    const legacyDownload = await fetch(url + '/' + legacy.id + '?download=true');
+    assert.equal(legacyDownload.headers.get('content-disposition'), "attachment; filename*=UTF-8''Painel%20de%20Controle.pdf");
+    assert.equal(await legacyDownload.text(), pdfContent);
 
     await writeFile(join(pdfPath, 'invalido.pdf'), '<html>Arquivo com extensão incorreta</html>');
     const invalidId = Buffer.from('invalido.pdf').toString('base64url');

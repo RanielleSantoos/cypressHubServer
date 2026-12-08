@@ -74,7 +74,7 @@ Invoke-RestMethod "http://localhost:3000/api/cypress/runs/$($run.id)"
 
 ## Relatórios locais
 
-- `GET /api/cypress/reports` lista os PDFs de `cypress/relatorios` com caminho relativo e horário de modificação.
+- `GET /api/cypress/reports` lista os PDFs de `cypress/relatorios` com caminho relativo, horário de modificação e `filename` para exibição e download. O nome para download omite sufixos legados de geração e de cópia.
 - `GET /api/cypress/reports/{id}` fornece o PDF para o visualizador da tela Relatórios. Use o identificador emitido pela listagem.
 - `GET /api/cypress/reports/{id}?download=true` envia o mesmo PDF como anexo com o nome original do arquivo.
 
