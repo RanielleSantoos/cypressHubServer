@@ -7,6 +7,14 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model HubSession {
+  tokenHash    String   @id @db.Char(64)
+  evologUserId String   @db.VarChar(200)
+  expiresAt    DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
 model Project {
   id            String   @id @default(uuid()) @db.Uuid
   name          String   @db.VarChar(120)

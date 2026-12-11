@@ -14,4 +14,4 @@ Use em homologação com responsáveis e evidências registrados. A autorizaçã
 - [ ] Definir responsáveis, janela, critérios de rollback e comunicação. Ensaiar rollback e obter aceite.
 - [ ] Quando integrações futuras entrarem no escopo, aprovar armazenamento de evidências e acesso de workers à rede interna.
 
-Consulte a [especificação de implantação](DEPLOYMENT-SPEC.md).
+Consulte a [especificação de implantação](DEPLOYMENT-SPEC.md) e o [guia de login e persistência no Evolog](LOGIN-EVOLOG.md).

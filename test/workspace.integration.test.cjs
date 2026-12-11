@@ -1,7 +1,11 @@
 const assert = require('node:assert/strict');
+const { createHash, randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { NestFactory } = require('@nestjs/core');
+const { Test } = require('@nestjs/testing');
 const { AppModule } = require('../dist/app.module');
+const { AuthConfig } = require('../dist/auth/auth-config');
+const { EvologAuthenticator } = require('../dist/auth/evolog-authenticator');
 const { configure } = require('../dist/configure');
 const { PrismaService } = require('../dist/prisma.service');
 
@@ -111,6 +115,45 @@ test('persiste telas, testes e agendamentos com isolamento por projeto', async (
           prisma.project.deleteMany({ where: { id: { in: ids } } }),
         ]);
       }
+    } finally {
+      await app.close();
+    }
+  }
+});
+
+test('persiste e revoga a sessão do Hub no PostgreSQL local', async () => {
+  const origin = 'http://localhost:4200';
+  const userId = 'integration-' + randomUUID();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(AuthConfig).useValue({ mode: 'evolog', origin, cookieName: 'hub-session', secure: false })
+    .overrideProvider(EvologAuthenticator).useValue({ verify: async () => userId })
+    .compile();
+  const app = moduleRef.createNestApplication({ logger: false });
+  const prisma = app.get(PrismaService);
+  try {
+    configure(app, origin);
+    await app.listen(0, '127.0.0.1');
+    const base = (await app.getUrl()) + '/api/auth';
+    const login = await fetch(base + '/login', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'synthetic@example.test', password: 'test-only' }),
+    });
+    assert.equal(login.status, 204);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const token = cookie.slice(cookie.indexOf('=') + 1);
+    const hash = createHash('sha256').update(token).digest('hex');
+    const saved = await prisma.hubSession.findUniqueOrThrow({ where: { tokenHash: hash } });
+    assert.equal(saved.evologUserId, userId);
+    assert.ok(saved.expiresAt > new Date());
+    const session = await fetch(base + '/session', { headers: { Cookie: cookie } });
+    assert.deepEqual(await session.json(), { mode: 'evolog', authenticated: true });
+    const logout = await fetch(base + '/logout', { method: 'POST', headers: { Cookie: cookie, Origin: origin } });
+    assert.equal(logout.status, 204);
+    assert.equal(await prisma.hubSession.findUnique({ where: { tokenHash: hash } }), null);
+  } finally {
+    try {
+      await prisma.hubSession.deleteMany({ where: { evologUserId: userId } });
     } finally {
       await app.close();
     }

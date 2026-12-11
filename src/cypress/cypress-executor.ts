@@ -91,7 +91,10 @@ export class CypressExecutor {
   ): Promise<number> {
     // The IDE can set ELECTRON_RUN_AS_NODE, which prevents Cypress from starting Electron.
     const excludedEnv = new Set(['CYPRESS_AGENT_TOKEN', 'DATABASE_URL', 'ELECTRON_RUN_AS_NODE', 'ENVIRONMENT', 'PATH']);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !excludedEnv.has(name.toUpperCase())));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => {
+      const key = name.toUpperCase();
+      return !excludedEnv.has(key) && !key.startsWith('EVOLOG_AUTH_') && !key.startsWith('ORACLE_SESSION_');
+    }));
     env.ENVIRONMENT = environment;
     const path = Object.entries(process.env).find(([name]) => name.toUpperCase() === 'PATH')?.[1];
     env.PATH = path ? `${dirname(process.execPath)}${delimiter}${path}` : dirname(process.execPath);

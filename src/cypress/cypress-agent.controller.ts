@@ -16,6 +16,7 @@ import { CatalogDto, CypressCatalogService } from './cypress.controller';
 import { describeSpec } from './discover-specs';
 import { configuredRunEnvironment, remoteCypressEnabled } from './evolog-project';
 import { LocalCypressRunner } from './local-cypress-runner';
+import { WithoutHubSession } from '../auth/auth.guard';
 
 class AgentCatalogDto {
   @IsArray()
@@ -74,6 +75,7 @@ class CypressAgentGuard implements CanActivate {
 }
 
 @ApiExcludeController()
+@WithoutHubSession()
 @UseGuards(CypressAgentGuard)
 @Controller('cypress/agent')
 export class CypressAgentController {

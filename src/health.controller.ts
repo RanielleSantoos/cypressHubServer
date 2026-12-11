@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { WithoutHubSession } from './auth/auth.guard';
 
 class HealthDto {
   @ApiProperty({ enum: ['ok'] })
@@ -7,6 +8,7 @@ class HealthDto {
 }
 
 @ApiTags('Saúde')
+@WithoutHubSession()
 @Controller('health')
 export class HealthController {
   @Get()

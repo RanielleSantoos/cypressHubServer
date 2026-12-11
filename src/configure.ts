@@ -11,7 +11,9 @@ export function configure(app: INestApplication, frontendOrigin: string): void {
 
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: [VERSION_NEUTRAL, '1'] });
-  app.enableCors({ origin: [frontendOrigin], methods: ['GET', 'POST', 'DELETE'], allowedHeaders: ['Content-Type'] });
+  app.enableCors({
+    origin: [frontendOrigin], credentials: true, methods: ['GET', 'POST', 'DELETE'], allowedHeaders: ['Content-Type'],
+  });
   app.use(helmet({
     contentSecurityPolicy: {
       directives: { scriptSrc: ["'self'", "'unsafe-inline'"], upgradeInsecureRequests: null },
@@ -20,8 +22,10 @@ export function configure(app: INestApplication, frontendOrigin: string): void {
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
   app.useGlobalFilters(new ApiErrorFilter());
 
-  const options = new DocumentBuilder().setTitle('Cypress Hub').setVersion('1.0.0').build();
-  SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, options, {
-    extraModels: [ApiErrorDto],
-  }));
+  if (process.env.NODE_ENV !== 'production') {
+    const options = new DocumentBuilder().setTitle('Cypress Hub').setVersion('1.0.0').build();
+    SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, options, {
+      extraModels: [ApiErrorDto],
+    }));
+  }
 }

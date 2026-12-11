@@ -13,7 +13,7 @@
     "db:setup:windows": "npm run db:generate && node --env-file=.env scripts/setup-local-database.cjs",
     "db:generate": "prisma generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.cjs",
-    "test": "npm run build && node --test test/api.test.cjs test/discover-specs.test.cjs test/reports.test.cjs",
+    "test": "npm run build && node --test test/api.test.cjs test/auth.test.cjs test/discover-specs.test.cjs test/reports.test.cjs",
     "test:integration": "npm run build && node --env-file-if-exists=.env --test test/workspace.integration.test.cjs test/local-cypress-runner.integration.test.cjs"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "class-transformer": "0.5.1",
     "class-validator": "^0.14.2",
     "helmet": "^8.1.0",
+    "oracledb": "6.10.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "~7.8.2",
     "typescript": "~5.9.3"
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@nestjs/testing": "^11.1.0",
     "@types/node": "^24.0.0",
+    "@types/oracledb": "6.10.0",
     "prisma": "~6.19.0"
   }
 }

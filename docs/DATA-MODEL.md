@@ -26,3 +26,6 @@ A chave opcional `Project.integrationKey` fixa o projeto apresentado pelo Angula
 `ScheduleScreen` associa uma ou mais telas de um mesmo módulo a um agendamento. A chave primária impede repetir a tela no mesmo horário registrado e as chaves estrangeiras compostas vinculam o agendamento e a tela ao mesmo projeto. Excluir um agendamento remove seus vínculos. Os campos legados de alvo permanecem disponíveis para registros existentes. Consulte [ADR 0005](adr/0005-consulta-e-agendamento-por-tela.md).
 
 `Schedule.browser` guarda o navegador solicitado. `Schedule.reportDestinations` guarda a lista de destinos selecionados. A migração atribui Chrome e nenhum destino aos agendamentos anteriores. Consulte [ADR 0007](adr/0007-preferencias-de-agendamento.md).
+## Sessão do Hub
+
+Em modo `evolog`, a tabela de sessões registra o hash SHA-256 do token como chave primária, o identificador corporativo estável e a expiração indexada. A versão PostgreSQL se chama `HubSession`. A versão Oracle se chama `CYPRESS_HUB_SESSION` e grava a expiração em milissegundos desde o início da época Unix. A sessão expira em oito horas. O login remove sessões expiradas e substitui a sessão apresentada pelo navegador. O logout exclui a sessão apresentada.

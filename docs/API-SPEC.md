@@ -79,3 +79,14 @@ Invoke-RestMethod "http://localhost:3000/api/cypress/runs/$($run.id)"
 - `GET /api/cypress/reports/{id}?download=true` envia o mesmo PDF como anexo com o nome original do arquivo.
 
 No modo remoto, essas rotas servem os PDFs transferidos pelo agente. O caminho retornado inclui o ID da execução.
+## Autenticação
+
+As rotas `/api/auth/session`, `/api/auth/login` e `/api/auth/logout` também possuem alias sob `/api/v1`. Em modo `evolog`, as rotas de negócio, incluindo PDFs, exigem cookie de sessão. Escritas também exigem que `Origin` corresponda a `FRONTEND_ORIGIN`.
+
+| Rota | Resultado |
+| --- | --- |
+| `GET /api/auth/session` | `200` com `mode` (`local` ou `evolog`) e `authenticated` (booleano). |
+| `POST /api/auth/login` | Recebe `email` e `password`. Retorna `204` e define o cookie, `401` se as credenciais ou a conta forem recusadas, `429` ao atingir o limite de tentativas e `503` se o serviço estiver indisponível. |
+| `POST /api/auth/logout` | Revoga a sessão apresentada e expira o cookie com `204`. |
+
+A saúde do processo é pública. As rotas do agente Cypress exigem o token do agente e o cabeçalho do ambiente.
