@@ -46,6 +46,8 @@ O projeto carrega `.env` antes de `.env-qas`. Confirme os destinos efetivos de h
 
 O Hub mantém a API, o PostgreSQL e o histórico. O agente roda ao lado do `evologcypress` e inicia as conexões HTTP. Os clientes continuam usando `POST /api/cypress/runs` e `GET /api/cypress/runs/{id}`. Os agendamentos avulsos entram na mesma fila.
 
+Para preparar os componentes e testar o agente em loopback no Windows, siga o [passo a passo do Cypress remoto](CYPRESS-REMOTO-WINDOWS.md).
+
 Use estas variáveis no `.env` da máquina do Hub.
 
 ```dotenv
@@ -59,7 +61,7 @@ Gere um token aleatório de 32 bytes e copie o mesmo valor para as duas máquina
 
 Publique a origem HTTPS do Hub na rede acessível ao agente. Se houver um proxy exclusivo para o agente, encaminhe `/api/cypress/agent/` para o Hub e mantenha o restante da API na rede usada pelo frontend. Configure o proxy para aceitar uploads de até 20 MiB. O agente usa um token Bearer e aceita HTTP somente em loopback para testes locais.
 
-Na máquina de testes, mantenha o `evologcypress` com dependências, binário do Cypress e navegador instalados. Copie a pasta `dist` gerada por `npm run build` do `cypressHubServer` para essa máquina. Salve as variáveis a seguir em `.env.agent`, ao lado de `dist`.
+Na máquina de testes, mantenha o `evologcypress` com dependências, binário do Cypress e navegador instalados. Em uma cópia do `cypressHubServer`, execute `npm ci`, `npm run db:generate` e `npm run build`. O agente usa a dependência `typescript` para contar os casos de teste. Salve as variáveis a seguir em `.env.agent`, ao lado de `dist`.
 
 ```dotenv
 CYPRESS_HUB_URL=https://hub.exemplo.interno
@@ -74,7 +76,7 @@ Inicie o Hub com `npm start`. Execute o comando abaixo na máquina de testes com
 node --env-file=.env.agent dist/cypress/cypress-agent.js
 ```
 
-Em uma cópia completa do backend, o comando equivalente é `npm run start:agent`. O agente sincroniza o catálogo ao iniciar e a cada minuto. O botão **Sincronizar catálogo** solicita uma atualização na próxima consulta do agente. A API responde 503 se ele não atualizar em até 30 segundos.
+Em uma cópia completa do backend, o comando equivalente é `npm run start:agent`. O agente sincroniza o catálogo ao iniciar e a cada minuto. O botão **Sincronizar catálogo** solicita uma atualização na próxima consulta do agente. A API responde 503 se o agente não consultar o pedido em 8 segundos ou se a sincronização não terminar em 30 segundos.
 
 O agente mantém uma execução por vez, envia heartbeat durante o processamento e devolve o resultado do Mochawesome e o estado dos envios. PDFs novos ou atualizados durante a execução são transferidos ao Hub e ficam disponíveis na tela **Relatórios**. O limite é 20 MiB por PDF. Falhas na transferência de arquivos ficam no log do agente.
 

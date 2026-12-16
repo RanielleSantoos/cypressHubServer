@@ -83,7 +83,7 @@ export class CypressAgentController {
 
   @Get('catalog')
   catalogRequest(): { requested: boolean } {
-    return { requested: this.catalog.remoteSyncRequested };
+    return { requested: this.catalog.acknowledgeRemoteSync() };
   }
 
   @Post('catalog')

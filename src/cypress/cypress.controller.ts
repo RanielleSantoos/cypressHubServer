@@ -7,6 +7,8 @@ import { discoverSpecs, DiscoveredSpec } from './discover-specs';
 import { configuredRunEnvironment, evologIntegrationKey, remoteCypressEnabled } from './evolog-project';
 
 const projectFields = { id: true, name: true } as const;
+const agentPollTimeoutMs = 8_000;
+const remoteSyncTimeoutMs = 30_000;
 
 export class CatalogDto {
   @ApiProperty({ type: 'object', properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } } })
@@ -24,7 +26,11 @@ export class CatalogDto {
 
 @Injectable()
 export class CypressCatalogService {
-  private remoteSync?: { result: Promise<CatalogDto>; resolve: (catalog: CatalogDto) => void };
+  private remoteSync?: {
+    result: Promise<CatalogDto>;
+    acknowledge: () => void;
+    resolve: (catalog: CatalogDto) => void;
+  };
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -61,26 +67,33 @@ export class CypressCatalogService {
     return this.saveSpecs(specs);
   }
 
-  get remoteSyncRequested(): boolean {
-    return Boolean(this.remoteSync);
+  acknowledgeRemoteSync(): boolean {
+    if (!this.remoteSync) return false;
+    this.remoteSync.acknowledge();
+    return true;
   }
 
   private requestRemoteSync(): Promise<CatalogDto> {
     if (!configuredRunEnvironment()) throw new ServiceUnavailableException('Configure o agente Cypress no Hub.');
     if (this.remoteSync) return this.remoteSync.result;
 
+    let pollTimeout: NodeJS.Timeout;
+    let syncTimeout: NodeJS.Timeout;
     let complete!: (catalog: CatalogDto) => void;
     const result = new Promise<CatalogDto>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new ServiceUnavailableException('O agente Cypress não respondeu à sincronização.')), 30_000);
-      timeout.unref();
-      complete = (catalog) => {
-        clearTimeout(timeout);
-        resolve(catalog);
-      };
+      pollTimeout = setTimeout(() => reject(new ServiceUnavailableException(
+        'O agente Cypress não está respondendo. Verifique se ele está em execução.',
+      )), agentPollTimeoutMs).unref();
+      syncTimeout = setTimeout(() => reject(new ServiceUnavailableException(
+        'O agente Cypress recebeu o pedido, mas não concluiu a sincronização. Consulte o log do agente.',
+      )), remoteSyncTimeoutMs).unref();
+      complete = resolve;
     }).finally(() => {
+      clearTimeout(pollTimeout);
+      clearTimeout(syncTimeout);
       this.remoteSync = undefined;
     });
-    this.remoteSync = { result, resolve: complete };
+    this.remoteSync = { result, acknowledge: () => clearTimeout(pollTimeout), resolve: complete };
     return result;
   }
 
