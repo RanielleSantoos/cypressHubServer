@@ -28,12 +28,13 @@ function createClient(environment: string): CallHub {
   const url = configuredUrl ? URL.parse(configuredUrl) : null;
   const loopback = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (!url || (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
-    || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('Configure CYPRESS_HUB_URL com a origem HTTPS do Hub. HTTP é aceito em loopback.');
+    || url.username || url.password || url.search || url.hash) {
+    throw new Error('Configure CYPRESS_HUB_URL com a URL HTTPS do Hub. HTTP é aceito em loopback.');
   }
   const token = process.env.CYPRESS_AGENT_TOKEN?.trim();
   if (!token) throw new Error('Configure CYPRESS_AGENT_TOKEN no agente.');
-  const base = new URL('/api/cypress/agent/', url);
+  const base = new URL(url);
+  base.pathname = url.pathname.replace(/\/+$/, '') + '/api/cypress/agent/';
 
   return async <T>(path: string, init: RequestInit = {}): Promise<T> => {
     const headers = new Headers(init.headers);

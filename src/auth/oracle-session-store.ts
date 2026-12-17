@@ -12,12 +12,16 @@ export class OracleSessionStore implements SessionStore, OnApplicationShutdown {
   }
 
   async has(tokenHash: string, now: Date): Promise<boolean> {
+    return Boolean(await this.userId(tokenHash, now));
+  }
+
+  async userId(tokenHash: string, now: Date): Promise<string | undefined> {
     return this.withConnection(async connection => {
-      const result = await connection.execute(
-        `SELECT 1 FROM ${this.table} WHERE TOKEN_HASH = :tokenHash AND EXPIRES_AT_MS > :now`,
+      const result = await connection.execute<[string]>(
+        `SELECT EVOLOG_USER_ID FROM ${this.table} WHERE TOKEN_HASH = :tokenHash AND EXPIRES_AT_MS > :now`,
         { tokenHash, now: now.getTime() },
       );
-      return Boolean(result.rows?.length);
+      return result.rows?.[0]?.[0];
     });
   }
 

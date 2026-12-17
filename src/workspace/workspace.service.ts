@@ -69,7 +69,7 @@ export class WorkspaceService {
     }));
   }
 
-  async createSchedule(projectId: string, input: CreateScheduleDto): Promise<ScheduleDto> {
+  async createSchedule(projectId: string, input: CreateScheduleDto, _user?: string): Promise<ScheduleDto> {
     const project = await this.requireProject(projectId);
     const { recurrence, startAt: requestedStart, ...target } = input;
     const startAt = new Date(requestedStart);
@@ -81,7 +81,7 @@ export class WorkspaceService {
     return this.writeSchedule(projectId, target, startAt, recurrence, environment);
   }
 
-  async enqueueCypressRun(input: RunCypressDto): Promise<ScheduleDto> {
+  async enqueueCypressRun(input: RunCypressDto, _user?: string): Promise<ScheduleDto> {
     if (!input.screenIds && !input.screenId && !input.testId) {
       throw new BadRequestException('Selecione uma tela ou um teste do catálogo.');
     }
@@ -164,7 +164,7 @@ export class WorkspaceService {
     });
   }
 
-  async removeSchedule(projectId: string, id: string): Promise<void> {
+  async removeSchedule(projectId: string, id: string, _user?: string): Promise<void> {
     const result = await this.prisma.schedule.deleteMany({
       where: {
         projectId, id,

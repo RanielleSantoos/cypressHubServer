@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { ApiAcceptedResponse, ApiBadRequestResponse, ApiNotFoundResponse, ApiOkResponse, ApiParam, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
 import { ApiErrorDto } from '../api-error';
 import { RunCypressDto, ScheduleDto } from '../workspace/workspace.dto';
@@ -15,8 +15,8 @@ export class CypressRunsController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiAcceptedResponse({ type: ScheduleDto })
   @ApiServiceUnavailableResponse({ type: ApiErrorDto })
-  run(@Body() input: RunCypressDto): Promise<ScheduleDto> {
-    return this.workspace.enqueueCypressRun(input);
+  run(@Body() input: RunCypressDto, @Req() request: { evologUserId?: string }): Promise<ScheduleDto> {
+    return this.workspace.enqueueCypressRun(input, request.evologUserId);
   }
 
   @Get(':id')

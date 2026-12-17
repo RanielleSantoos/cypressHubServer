@@ -20,13 +20,25 @@ import { ProjectsService } from './projects/projects.service';
 import { WorkspaceController } from './workspace/workspace.controller';
 import { WorkspaceService } from './workspace/workspace.service';
 
+import { OracleDatabase } from './oracle/database';
+import { OracleCatalog, OracleProjects } from './oracle/catalog';
+import { OracleWorkspace } from './oracle/workspace';
+import { OracleRunner } from './oracle/runner';
+
+const persistence = process.env.HUB_DATABASE === 'oracle' ? [
+  OracleDatabase, OracleCatalog,
+  { provide: ProjectsService, useClass: OracleProjects },
+  { provide: WorkspaceService, useClass: OracleWorkspace },
+  { provide: LocalCypressRunner, useClass: OracleRunner },
+] : [ProjectsService, WorkspaceService, LocalCypressRunner];
+
 @Module({
   controllers: [
     HealthController, ProjectsController, WorkspaceController, CypressCatalogController, CypressReportsController,
     CypressRunsController, CypressAgentController, AuthController,
   ],
   providers: [
-    PrismaService, ProjectsService, WorkspaceService, CypressCatalogService, LocalCypressRunner,
+    PrismaService, ...persistence, CypressCatalogService,
     AuthConfig, AuthService, EvologAuthenticator, LoginAttempts, { provide: APP_GUARD, useClass: AuthGuard },
     {
       provide: SessionStore,

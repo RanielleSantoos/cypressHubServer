@@ -59,12 +59,12 @@ CYPRESS_AGENT_REPORT_DIR=C:/dados/cypress-agent-reports
 
 Gere um token aleatório de 32 bytes e copie o mesmo valor para as duas máquinas. O diretório de relatórios é opcional e usa `.cypress-agent-reports` ao lado do processo por padrão. Use um volume persistente se o Hub for executado em um contêiner.
 
-Publique a origem HTTPS do Hub na rede acessível ao agente. Se houver um proxy exclusivo para o agente, encaminhe `/api/cypress/agent/` para o Hub e mantenha o restante da API na rede usada pelo frontend. Configure o proxy para aceitar uploads de até 20 MiB. O agente usa um token Bearer e aceita HTTP somente em loopback para testes locais.
+Publique a URL HTTPS do Hub na rede acessível ao agente. Se o portal publicar o Hub em `/cypress-hub/`, encaminhe `/cypress-hub/api/*` para `/api/*` no backend. Configure `FRONTEND_ORIGIN` com a origem HTTPS do portal, sem caminho. Em um proxy exclusivo para a VM, basta encaminhar a rota do agente, por exemplo `/cypress-hub/api/cypress/agent/*` para `/api/cypress/agent/*`. Configure o proxy para aceitar uploads de até 20 MiB. O agente usa um token Bearer e aceita HTTP somente em loopback para testes locais.
 
 Na máquina de testes, mantenha o `evologcypress` com dependências, binário do Cypress e navegador instalados. Em uma cópia do `cypressHubServer`, execute `npm ci`, `npm run db:generate` e `npm run build`. O agente usa a dependência `typescript` para contar os casos de teste. Salve as variáveis a seguir em `.env.agent`, ao lado de `dist`.
 
 ```dotenv
-CYPRESS_HUB_URL=https://hub.exemplo.interno
+CYPRESS_HUB_URL=https://portal.exemplo.interno/cypress-hub/
 CYPRESS_AGENT_TOKEN=<mesmo-token-do-hub>
 CYPRESS_RUN_ENV=qas
 CYPRESS_PROJECT_DIR=C:/Projetos/Cypress/evologcypress

@@ -1,7 +1,8 @@
-import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Post, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Optional, Post, ServiceUnavailableException } from '@nestjs/common';
 import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { OracleCatalog } from '../oracle/catalog';
 import { PrismaService } from '../prisma.service';
 import { discoverSpecs, DiscoveredSpec } from './discover-specs';
 import { configuredRunEnvironment, evologIntegrationKey, remoteCypressEnabled } from './evolog-project';
@@ -32,9 +33,10 @@ export class CypressCatalogService {
     resolve: (catalog: CatalogDto) => void;
   };
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly oracle?: OracleCatalog) {}
 
   async status(): Promise<CatalogDto> {
+    if (this.oracle) return this.oracle.status();
     const project = await this.project();
     const [specs, screens] = await Promise.all([
       this.prisma.testCase.count({ where: { projectId: project.id, specPath: { not: null }, specAvailable: true } }),
@@ -101,6 +103,14 @@ export class CypressCatalogService {
     if (!specs.length) throw new BadRequestException('Nenhum spec encontrado em cypress/e2e.');
     if (specs.some((spec) => spec.path.length > 1000)) throw new BadRequestException('O caminho de um spec excede 1000 caracteres.');
 
+    if (this.oracle) await this.oracle.save(specs);
+    else await this.savePostgres(specs);
+    const catalog = await this.status();
+    this.remoteSync?.resolve(catalog);
+    return catalog;
+  }
+
+  private async savePostgres(specs: DiscoveredSpec[]): Promise<void> {
     const { id: projectId } = await this.project();
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId}::uuid FOR UPDATE`;
@@ -130,10 +140,6 @@ export class CypressCatalogService {
         data: { specAvailable: false },
       });
     }, { timeout: 15000 });
-
-    const catalog = await this.status();
-    this.remoteSync?.resolve(catalog);
-    return catalog;
   }
 
   private async project(): Promise<CatalogDto['project']> {

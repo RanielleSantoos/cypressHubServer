@@ -18,7 +18,12 @@ export class AuthConfig {
     const production = process.env.NODE_ENV === 'production';
     const host = process.env.HOST ?? '127.0.0.1';
     const loopbackHost = ['localhost', '127.0.0.1', '::1'].includes(host);
-    const store = process.env.HUB_SESSION_STORE ?? 'postgres';
+    const database = process.env.HUB_DATABASE ?? 'postgres';
+    if (!['postgres', 'oracle'].includes(database)) throw new Error('HUB_DATABASE deve ser postgres ou oracle.');
+    if (database === 'oracle' && (this.mode !== 'evolog' || process.env.CYPRESS_EXECUTION_MODE !== 'remote')) {
+      throw new Error('O Hub Oracle requer HUB_AUTH_MODE=evolog e CYPRESS_EXECUTION_MODE=remote.');
+    }
+    const store = database === 'oracle' ? 'oracle' : process.env.HUB_SESSION_STORE ?? 'postgres';
     if (!['postgres', 'oracle'].includes(store)) throw new Error('HUB_SESSION_STORE deve ser postgres ou oracle.');
     if (this.mode === 'local') {
       if (production || !loopbackHost) {
@@ -45,7 +50,7 @@ export class AuthConfig {
       const password = process.env.ORACLE_SESSION_PASSWORD;
       const connectString = process.env.ORACLE_SESSION_CONNECT_STRING?.trim();
       const target = URL.parse(connectString ?? '');
-      if (!schema || !user || !password || !target || target.protocol !== 'tcps:' || !target.hostname
+      if (!schema || !/^[A-Z][A-Z0-9_]{0,29}$/.test(schema) || !user || !password || !target || target.protocol !== 'tcps:' || !target.hostname
         || target.username || target.password || target.search || target.hash || !/^\/[\w.-]+$/.test(target.pathname)) {
         throw new Error('Configure o schema, a conta e o destino TCPS do Oracle de sessões.');
       }

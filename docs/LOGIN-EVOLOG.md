@@ -7,7 +7,7 @@ No Logística Reversa, o login corporativo valida reCAPTCHA, acesso ao módulo e
 ## O que pedir à equipe do Evolog
 
 1. **Identidade e autorização.** Peça o contrato de login do Evolog para o Hub, incluindo reCAPTCHA, segundo fator e a permissão do módulo. Confirme se o identificador estável será `IDS001`, usado no Logística Reversa, e como será convertido para string pelo validador. Todas as contas autorizadas pelo serviço têm acesso às mesmas operações do Hub, incluindo execuções e agendamentos.
-2. **Banco e dados.** Solicite ao DBA a versão do Oracle, o serviço de homologação, o schema e os privilégios de execução. A tabela `CYPRESS_HUB_SESSION` armazena os dados de sessão. Projetos, telas, casos e agendamentos usam tabelas no PostgreSQL. Para enviar dados operacionais selecionados a uma tabela corporativa, defina os campos, quando gravar, a chave de atualização e a retenção.
+2. **Banco e dados.** Solicite ao DBA a versão do Oracle, o serviço de homologação, o schema e os privilégios de execução. A tabela `CYPRESS_HUB_SESSION` armazena os dados de sessão. Com `HUB_DATABASE=oracle`, aplique também o [DDL operacional](../oracle/002_cypress_hub.sql) no mesmo schema. A conta precisa de SELECT, INSERT, UPDATE e DELETE nas tabelas CH_PROJECT, CH_SCREEN, CH_TEST e CH_SCHEDULE. Cada disparo do Hub e cada agendamento registra o usuário da sessão em CREATED_BY. O cancelamento registra CANCELLED_BY e CANCELLED_MS. O banco armazena os horários em milissegundos UTC, o estado da fila, o resumo dos testes e o resultado das entregas. Os PDFs ficam no volume de relatórios do Hub. O histórico do PostgreSQL local exige migração separada.
 3. **Rede e segredos.** Solicite a origem HTTPS de homologação, o endpoint TCPS do Oracle e o wallet, se exigido. O acesso do backend ao validador e ao Oracle usa credenciais próprias fornecidas pelo cofre. O frontend usa apenas o endereço da API do Hub.
 
 ## Contrato do serviço validador
@@ -38,7 +38,10 @@ O serviço deve usar a verificação de senha e as regras de acesso oficiais do 
    ORACLE_SESSION_CONNECT_STRING=tcps://oracle.homologacao.exemplo.interno:2484/servico
    ORACLE_SESSION_USER=<conta-de-execucao-oracle>
    ORACLE_SESSION_PASSWORD=<segredo-oracle>
-   DATABASE_URL=<conexao-postgresql-dos-dados-operacionais-do-hub>
+   HUB_DATABASE=oracle
+   CYPRESS_EXECUTION_MODE=remote
+   CYPRESS_RUN_ENV=qas
+   CYPRESS_AGENT_TOKEN=<segredo-compartilhado-com-a-vm>
    ```
 
 3. Em PowerShell, com Node.js 24 LTS, execute `npm ci` em cada repositório. Na pasta do backend, execute `npm run db:generate` e `npm run build`. Na pasta do frontend, execute `npm run build`. Implante os artefatos e inicie o backend com `npm start` após provisionar o banco.

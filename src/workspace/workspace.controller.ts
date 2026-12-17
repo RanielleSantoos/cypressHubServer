@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiConflictResponse, ApiCreatedResponse, ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiErrorDto } from '../api-error';
 import { CreateScheduleDto, CreateScreenDto, CreateTestDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
@@ -47,8 +47,9 @@ export class WorkspaceController {
 
   @Post('schedules')
   @ApiCreatedResponse({ type: ScheduleDto })
-  createSchedule(@Param('projectId', uuid) projectId: string, @Body() input: CreateScheduleDto): Promise<ScheduleDto> {
-    return this.workspace.createSchedule(projectId, input);
+  createSchedule(@Param('projectId', uuid) projectId: string, @Body() input: CreateScheduleDto,
+    @Req() request: { evologUserId?: string }): Promise<ScheduleDto> {
+    return this.workspace.createSchedule(projectId, input, request.evologUserId);
   }
 
   @Delete('tests/:id')
@@ -64,7 +65,8 @@ export class WorkspaceController {
   @HttpCode(204)
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiNoContentResponse()
-  removeSchedule(@Param('projectId', uuid) projectId: string, @Param('id', uuid) id: string): Promise<void> {
-    return this.workspace.removeSchedule(projectId, id);
+  removeSchedule(@Param('projectId', uuid) projectId: string, @Param('id', uuid) id: string,
+    @Req() request: { evologUserId?: string }): Promise<void> {
+    return this.workspace.removeSchedule(projectId, id, request.evologUserId);
   }
 }

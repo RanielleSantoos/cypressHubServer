@@ -4,7 +4,7 @@ import { AppModule } from './app.module';
 import { configure } from './configure';
 
 async function bootstrap(): Promise<void> {
-  if (!process.env.DATABASE_URL) {
+  if (process.env.HUB_DATABASE !== 'oracle' && !process.env.DATABASE_URL) {
     throw new Error('Configure DATABASE_URL no ambiente ou no arquivo .env.');
   }
   const port = Number(process.env.PORT ?? 3000);
