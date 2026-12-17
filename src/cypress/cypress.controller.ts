@@ -1,4 +1,6 @@
-import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Optional, Post, ServiceUnavailableException } from '@nestjs/common';
+import { inspectSpec } from './count-spec-tests';
+import type { SpecCase } from './spec-cases';
+import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Optional, Post, Query, ServiceUnavailableException } from '@nestjs/common';
 import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -27,6 +29,27 @@ export class CatalogDto {
 
 @Injectable()
 export class CypressCatalogService {
+  private remoteCases = new Map<string, SpecCase[]>();
+
+  async listCases(path: string): Promise<SpecCase[]> {
+    if (typeof path !== 'string' || !path || path.length > 1000) throw new BadRequestException('Spec inválida.');
+    if (remoteCypressEnabled()) {
+      const cases = this.remoteCases.get(path);
+      if (!cases) throw new ServiceUnavailableException('Sincronize o catálogo com o agente atualizado para consultar os casos.');
+      return cases;
+    }
+    const root = process.env.CYPRESS_PROJECT_DIR?.trim();
+    if (!root || !isAbsolute(root)) throw new ServiceUnavailableException('Projeto Cypress não configurado.');
+    try {
+      const files = await discoverSpecs(root, { countCases: false });
+      const file = files.find(entry => entry.path === path);
+      if (file) return inspectSpec(file.path, await readFile(join(root, file.path), 'utf8')).cases;
+    } catch {
+      throw new ServiceUnavailableException('Não foi possível ler a spec no projeto Cypress.');
+    }
+    throw new NotFoundException('Spec não encontrada no projeto Cypress.');
+  }
+
   private remoteSync?: {
     result: Promise<CatalogDto>;
     acknowledge: () => void;
@@ -106,6 +129,9 @@ export class CypressCatalogService {
     if (this.oracle) await this.oracle.save(specs);
     else await this.savePostgres(specs);
     const catalog = await this.status();
+    if (remoteCypressEnabled()) {
+      this.remoteCases = new Map(specs.flatMap(spec => spec.cases ? [[spec.path, spec.cases] as const] : []));
+    }
     this.remoteSync?.resolve(catalog);
     return catalog;
   }
@@ -158,6 +184,11 @@ export class CypressCatalogController {
   @ApiOkResponse({ type: CatalogDto })
   status(): Promise<CatalogDto> {
     return this.catalog.status();
+  }
+
+  @Get('cases')
+  listCases(@Query('spec') path: string): Promise<SpecCase[]> {
+    return this.catalog.listCases(path);
   }
 
   @Post('sync')

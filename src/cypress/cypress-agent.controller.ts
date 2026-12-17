@@ -5,7 +5,7 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Prisma, ScheduleRunStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, ArrayUnique, IsBoolean, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
@@ -18,7 +18,22 @@ import { configuredRunEnvironment, remoteCypressEnabled } from './evolog-project
 import { LocalCypressRunner } from './local-cypress-runner';
 import { WithoutHubSession } from '../auth/auth.guard';
 
+class SpecCaseDto {
+  @IsString() @MaxLength(2000) name!: string;
+  @IsString() @MaxLength(4000) suite!: string;
+  @IsInt() @Min(1) line!: number;
+  @IsBoolean() dynamic!: boolean;
+}
+
+class SpecListDto {
+  @IsArray() @ValidateNested({ each: true }) @Type(() => SpecCaseDto) cases!: SpecCaseDto[];
+}
+
 class AgentCatalogDto {
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SpecListDto)
+  caseLists?: SpecListDto[];
+
+
   @IsArray()
   @ArrayNotEmpty()
   @ArrayUnique()
@@ -89,13 +104,17 @@ export class CypressAgentController {
   @Post('catalog')
   @HttpCode(200)
   saveCatalog(@Body() input: AgentCatalogDto): Promise<CatalogDto> {
-    const { specs, caseCounts } = input;
+    const { specs, caseCounts, caseLists } = input;
+    if (caseLists && (caseLists.length !== specs.length || caseLists.some(list => !Array.isArray(list?.cases)))) {
+      throw new BadRequestException('Envie uma lista de casos para cada spec.');
+    }
     if (caseCounts && (caseCounts.length !== specs.length || caseCounts.some((count) =>
       count !== null && (!Number.isInteger(count) || count < 0 || count > 2147483647)))) {
       throw new BadRequestException('Envie uma contagem válida para cada spec do catálogo.');
     }
     return this.catalog.saveSpecs(specs.map((path, index) => ({
       ...describeSpec(path),
+      cases: caseLists?.[index].cases,
       caseCount: caseCounts?.[index],
     })));
   }

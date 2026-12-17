@@ -53,3 +53,21 @@ test('descobre specs por pasta e mantém specs de API sem tela', async () => {
     await rm(fixture, { recursive: true, force: true });
   }
 });
+
+test('lista títulos, grupos e linhas de cada spec sem executar o arquivo', () => {
+  const { inspectSpec } = require('../dist/cypress/count-spec-tests');
+  const source = [
+    "throw new Error('não executar');",
+    "describe('Cargas', () => {",
+    "  [['Nota'], ['CT-e']].forEach(([nome]) => it(`Filtro ${nome}`, () => {}));",
+    "  it.skip('Excel', () => {});",
+    "  it(getTitle(), () => {});",
+    "  [{ nome: 'Cancelados' }].forEach(({ nome }) => it('Card ' + nome, () => {}));",
+    "});",
+  ].join('\n');
+  const { cases } = inspectSpec('cargas.cy.js', source);
+  assert.deepEqual(cases.map(item => item.name), ['Filtro Nota', 'Filtro CT-e', 'Excel', 'Título dinâmico', 'Card Cancelados']);
+  assert.equal(cases[0].line, 3);
+  assert.equal(cases[0].suite, 'Cargas');
+  assert.equal(cases[3].dynamic, true);
+});

@@ -1,3 +1,4 @@
+import { listSpecCases } from './spec-cases';
 import ts from 'typescript';
 
 type Count = number | null;
@@ -82,7 +83,11 @@ function countDeclarations(node: ts.Node, lengths: ReadonlyMap<string, number>):
   return ts.isIterationStatement(node, false) && total !== 0 ? null : total;
 }
 
-export function countSpecTests(path: string, contents: string): Count {
+export function inspectSpec(path: string, contents: string) {
   const source = ts.createSourceFile(path, contents, ts.ScriptTarget.Latest);
-  return countDeclarations(source, new Map());
+  return { caseCount: countDeclarations(source, new Map()), cases: listSpecCases(source) };
+}
+
+export function countSpecTests(path: string, contents: string): Count {
+  return inspectSpec(path, contents).caseCount;
 }

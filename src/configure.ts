@@ -10,6 +10,13 @@ export function configure(app: INestApplication, frontendOrigin: string): void {
   }
 
   app.setGlobalPrefix('api');
+  // The VM sends the names and locations of all declarations in one catalog.
+  // Nest detects its default JSON middleware by function name. Keep the catalog parser scoped.
+  const parseCatalog = require('express').json({ limit: '4mb' });
+  app.use(['/api/cypress/agent/catalog', '/api/v1/cypress/agent/catalog'],
+    function catalogBody(req: unknown, res: unknown, next: () => void) {
+      return parseCatalog(req, res, next);
+    });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: [VERSION_NEUTRAL, '1'] });
   app.enableCors({
     origin: [frontendOrigin], credentials: true, methods: ['GET', 'POST', 'DELETE'], allowedHeaders: ['Content-Type'],

@@ -174,6 +174,7 @@ async function main(): Promise<void> {
           const specs = await discoverSpecs(config.root);
           await call('catalog', postJson({
             specs: specs.map(({ path }) => path),
+            caseLists: specs.map(spec => ({ cases: spec.cases ?? [] })),
             caseCounts: specs.map(({ caseCount }) => caseCount ?? null),
           }));
           lastSync = Date.now();

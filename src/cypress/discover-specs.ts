@@ -1,12 +1,14 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, parse, posix } from 'node:path';
-import { countSpecTests } from './count-spec-tests';
+import type { SpecCase } from './spec-cases';
+import { inspectSpec } from './count-spec-tests';
 
 export interface DiscoveredSpec {
   path: string;
   name: string;
   screenDirectory: string | null;
   screenName: string | null;
+  cases?: SpecCase[];
   caseCount?: number | null;
 }
 
@@ -43,7 +45,7 @@ export async function discoverSpecs(root: string, { countCases = true } = {}): P
         await scan(path);
       } else if (entry.isFile() && specPattern.test(entry.name)) {
         const spec = describeSpec(path);
-        if (countCases) spec.caseCount = countSpecTests(path, await readFile(join(root, path), 'utf8'));
+        if (countCases) Object.assign(spec, inspectSpec(path, await readFile(join(root, path), 'utf8')));
         specs.push(spec);
       }
     }
