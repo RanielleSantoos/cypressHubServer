@@ -16,6 +16,12 @@ O F5 localiza o Node 24 no PATH, no NVS ou na instalação portátil do checkout
 
 Antes de trocar a inicialização manual pelo F5, aguarde as execuções Cypress em andamento terminarem e encerre a API e o agente anteriores.
 
+## Iniciar o agente junto com `npm start`
+
+Quando a API e o agente rodam na mesma máquina, defina `CYPRESS_AGENT_AUTOSTART=true` no `.env`, junto com `CYPRESS_EXECUTION_MODE=remote`. Configure o `.env.agent` com a URL da API, o caminho do evologCypress e os mesmos valores de `CYPRESS_RUN_ENV` e `CYPRESS_AGENT_TOKEN` do Hub. Depois de compilar, `npm start` inicia o agente assim que a API estiver escutando. Os logs dos dois processos aparecem no mesmo terminal.
+
+Para iniciar um agente em outra máquina, mantenha a opção desativada e use `npm run start:agent` na máquina dos testes. O F5 continua usando a configuração selecionada no VS Code. Veja o [roteiro do agente Windows](docs/CYPRESS-REMOTO-WINDOWS.md).
+
 ## Iniciar no Git Bash com PostgreSQL portátil
 
 Use este roteiro quando as dependências já estiverem instaladas, o `.env` estiver configurado e as migrações já tiverem sido aplicadas. Se for a primeira instalação, siga o [guia do PostgreSQL portátil](docs/POSTGRES-WINDOWS-SEM-DOCKER.md).

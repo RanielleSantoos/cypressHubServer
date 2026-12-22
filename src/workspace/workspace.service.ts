@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { Prisma, Recurrence, ReportDeliveryStatus, ReportDestination, ScheduleRunStatus } from '@prisma/client';
 import { configuredRunEnvironment, evologIntegrationKey } from '../cypress/evolog-project';
 import { PrismaService } from '../prisma.service';
-import { CreateScheduleDto, CreateScreenDto, CreateTestDto, RunCypressDto, RunSummaryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
+import { CreateScheduleDto, CreateScreenDto, CreateTestDto, ExecutionPeriod, RunCypressDto, RunSummaryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
 
 const screenFields = { id: true, name: true, route: true, sourceDirectory: true } as const;
 const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true, caseCount: true } as const;
@@ -20,17 +20,45 @@ function toScheduleDto({ screenTargets, runSummary, ...schedule }: Prisma.Schedu
   return { ...schedule, runSummary: runSummary as RunSummaryDto | null, screenIds: screenTargets.map(({ screenId }) => screenId) };
 }
 
+function executionScheduleWhere({ from, until, modulePrefix }: ExecutionPeriod): Prisma.ScheduleWhereInput {
+  const range = { gte: from, lt: until };
+  const where: Prisma.ScheduleWhereInput = {
+    runStatus: { not: null },
+    OR: [{ runStartedAt: range }, { runStartedAt: null, startAt: range }],
+  };
+  if (modulePrefix === undefined) return where;
+
+  const prefix = modulePrefix?.replace(/[\\%_]/g, (character) => '\\' + character);
+  const screen: Prisma.ScreenWhereInput = { sourceDirectory: prefix === undefined ? null : { startsWith: prefix } };
+  const singleTargets: Prisma.ScheduleWhereInput[] = [
+    { screen },
+    { screenId: null, test: { screen } },
+  ];
+  if (prefix !== undefined) {
+    singleTargets.push({ screenId: null, test: { screenId: null, specPath: { startsWith: prefix } } });
+  }
+  where.AND = [{ OR: [
+    { screenTargets: { some: { screen } } },
+    { screenTargets: { none: {} }, OR: singleTargets },
+  ] }];
+  return where;
+}
+
 @Injectable()
 export class WorkspaceService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async get(projectId: string): Promise<WorkspaceDto> {
+  async get(projectId: string, period?: ExecutionPeriod): Promise<WorkspaceDto> {
     const workspace = await this.prisma.project.findUnique({
       where: { id: projectId },
       select: {
         screens: { select: screenFields, orderBy: [...byName] },
         tests: { select: testFields, orderBy: [...byName] },
-        schedules: { select: scheduleFields, orderBy: [{ startAt: 'asc' }, { id: 'asc' }] },
+        schedules: {
+          where: period && executionScheduleWhere(period),
+          select: scheduleFields,
+          orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+        },
       },
     });
     if (!workspace) throw new NotFoundException('Projeto não encontrado.');
@@ -164,12 +192,22 @@ export class WorkspaceService {
     });
   }
 
+  async cancelRun(projectId: string, id: string, _user?: string): Promise<void> {
+    const count = await this.prisma.$executeRaw`
+      UPDATE "Schedule" SET "runStatus" = 'CANCELLED', "runFinishedAt" = NOW(), "runHeartbeatAt" = NULL,
+        "reportEmailStatus" = CASE WHEN "reportEmailStatus" = 'PENDING' THEN 'SKIPPED' ELSE "reportEmailStatus" END,
+        "reportPublishStatus" = CASE WHEN "reportPublishStatus" = 'PENDING' THEN 'SKIPPED' ELSE "reportPublishStatus" END
+      WHERE id = ${id}::uuid AND "projectId" = ${projectId}::uuid AND "runStatus" = 'RUNNING'
+    `;
+    if (!count) throw new ConflictException('A execução não está mais em andamento. Atualize a lista.');
+  }
+
   async removeSchedule(projectId: string, id: string, _user?: string): Promise<void> {
     const result = await this.prisma.schedule.deleteMany({
       where: {
         projectId, id,
         AND: [
-          { OR: [{ runStatus: null }, { runStatus: { not: ScheduleRunStatus.RUNNING } }] },
+          { OR: [{ runStatus: null }, { runStatus: ScheduleRunStatus.PENDING }] },
           { OR: [{ reportEmailStatus: null }, { reportEmailStatus: { not: ReportDeliveryStatus.SENDING } }] },
           { OR: [{ reportPublishStatus: null }, { reportPublishStatus: { not: ReportDeliveryStatus.SENDING } }] },
         ],
@@ -178,7 +216,7 @@ export class WorkspaceService {
     if (result.count) return;
     const schedule = await this.prisma.schedule.findUnique({ where: { id, projectId }, select: { id: true } });
     if (!schedule) throw new NotFoundException('Agendamento não encontrado neste projeto.');
-    throw new ConflictException('A execução já foi reservada. Atualize a lista e tente novamente ao terminar.');
+    throw new ConflictException('O agendamento já iniciou. Atualize a lista para verificar a execução.');
   }
 
   private async requireProject(id: string): Promise<{ integrationKey: string | null }> {

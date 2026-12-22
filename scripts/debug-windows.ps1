@@ -43,8 +43,13 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 if ($LASTEXITCODE -ne 0) { throw 'Confira a porta configurada antes de iniciar outra API.' }
 $stamp = 'node_modules/.hub-debug-lock'
 $lockHash = (Get-FileHash package-lock.json).Hash
-if (!(Test-Path $stamp) -or (Get-Content $stamp -Raw).Trim() -ne $lockHash) {
+function Test-HubDependencies {
+    & $node -e "try { require('rxjs/operators'); require('@nestjs/common') } catch { process.exit(1) }"
+    return $LASTEXITCODE -eq 0
+}
+if (!(Test-Path $stamp) -or (Get-Content $stamp -Raw).Trim() -ne $lockHash -or !(Test-HubDependencies)) {
     Invoke-Npm ci
+    if (!(Test-HubDependencies)) { throw 'Falha ao carregar rxjs/operators ou @nestjs/common depois do npm ci.' }
     Set-Content $stamp $lockHash
 }
 Invoke-Npm run db:setup:windows

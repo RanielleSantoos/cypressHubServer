@@ -66,6 +66,8 @@ npm.cmd run start:agent
 
 Mantenha o agente aberto. Ele registra `Agente Cypress ativo para qas.` e começa a sincronizar o catálogo e a consultar a fila.
 
+Para usar um único terminal, defina `CYPRESS_AGENT_AUTOSTART=true` no `.env` do Hub. Após compilar, inicie com `npm.cmd start`. O agente lê o `.env.agent` e inicia quando a API começa a escutar. Se já tiver iniciado o agente em outro terminal, aguarde a conclusão das execuções em andamento e encerre esse processo antes de usar a inicialização automática.
+
 ## 4. Validar no frontend
 
 Se o frontend ainda estiver parado, inicie-o no terceiro terminal.

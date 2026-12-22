@@ -71,3 +71,28 @@ test('lista títulos, grupos e linhas de cada spec sem executar o arquivo', () =
   assert.equal(cases[0].suite, 'Cargas');
   assert.equal(cases[3].dynamic, true);
 });
+
+test('tracks real Cypress events across specs and isolates active runs', async () => {
+  const { progressTracker } = require('../dist/cypress/cypress-executor');
+  const { recordProgress } = require('../dist/cypress/run-progress');
+  const { WorkspaceController } = require('../dist/workspace/workspace.controller');
+  const values = [];
+  const track = progressTracker(2, value => {
+    values.push(value);
+    recordProgress('first', value);
+  });
+  assert.equal(track('normal log'), false);
+  for (const line of ['start', '1/2', '2/2', 'end', 'start', '1/1', 'end']) {
+    assert.equal(track('HUB_PROGRESS ' + line), true);
+  }
+  assert.deepEqual(values, [0, 25, 50, 99]);
+  recordProgress('first', 30);
+  recordProgress('second', 42);
+  recordProgress('cancelled', 55);
+  const controller = new WorkspaceController({ get: async () => ({ schedules: [
+    { id: 'first', runStatus: 'RUNNING' }, { id: 'second', runStatus: 'RUNNING' },
+    { id: 'cancelled', runStatus: 'CANCELLED' },
+  ] }) });
+  const result = await controller.get('project');
+  assert.deepEqual(result.schedules.map(s => s.runProgress), [99, 42, undefined]);
+});

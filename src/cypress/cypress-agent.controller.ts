@@ -15,6 +15,7 @@ import { agentReportsDirectory, decodeReportPath, isInside, maxPdfBytes } from '
 import { CatalogDto, CypressCatalogService } from './cypress.controller';
 import { describeSpec } from './discover-specs';
 import { configuredRunEnvironment, remoteCypressEnabled } from './evolog-project';
+import { recordProgress } from './run-progress';
 import { LocalCypressRunner } from './local-cypress-runner';
 import { WithoutHubSession } from '../auth/auth.guard';
 
@@ -45,6 +46,11 @@ class AgentCatalogDto {
   @IsOptional()
   @IsArray()
   caseCounts?: (number | null)[];
+}
+
+class HeartbeatDto {
+  @IsOptional() @IsInt() @Min(0) @Max(99)
+  progress?: number;
 }
 
 class FailureDto {
@@ -127,8 +133,9 @@ export class CypressAgentController {
 
   @Post('runs/:id/heartbeat')
   @HttpCode(204)
-  async heartbeat(@Param('id', uuid) id: string): Promise<void> {
+  async heartbeat(@Param('id', uuid) id: string, @Body() input: HeartbeatDto): Promise<void> {
     await this.assertActive(id);
+    if (input?.progress != null) recordProgress(id, input.progress);
   }
 
   @Post('runs/:id/finish')

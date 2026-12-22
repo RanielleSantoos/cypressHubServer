@@ -1,5 +1,5 @@
 import type { ScheduleBrowser } from '@prisma/client';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { access, realpath, stat } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -20,8 +20,26 @@ export function runFailure(exitCode: number, summary: RunSummary | null): string
     : 'O Cypress encerrou com erro sem registrar a causa no relatório.');
 }
 
+// Give each spec an equal share. Reserve 100% for a confirmed result.
+export function progressTracker(specs: number, publish: (percent: number) => void) {
+  let finished = 0;
+  let last = -1;
+  return (line: string) => {
+    const match = /^HUB_PROGRESS (start|end|(\d+)\/(\d+))$/.exec(line.trim());
+    if (!match) return false;
+    if (match[1] === 'end') finished++;
+    const fraction = Number(match[3]) > 0 ? Math.min(1, Number(match[2]) / Number(match[3])) : 0;
+    const percent = Math.min(99, Math.floor(100 * (finished + fraction) / specs));
+    if (percent > last) {
+      last = percent;
+      publish(percent);
+    }
+    return true;
+  };
+}
+
 export class CypressExecutor {
-  async launch(config: RunnerConfig, browser: ScheduleBrowser, specs: string[]) {
+  async launch(config: RunnerConfig, browser: ScheduleBrowser, specs: string[], signal?: AbortSignal, onProgress?: (percent: number) => void) {
     const root = await realpath(config.root).catch(() => null);
     if (!root) throw new CypressRunError('Não foi possível acessar CYPRESS_PROJECT_DIR.');
     const e2e = join(root, 'cypress', 'e2e');
@@ -40,7 +58,9 @@ export class CypressExecutor {
     const reportPath = join(root, 'cypress', 'reports', 'index.json');
     const previousReport = await this.reportVersion(reportPath);
     const args = [cli, 'run', '--posix-exit-codes', '--browser', browser.toLowerCase(), '--spec', specs.join(',')];
-    const exitCode = await this.childProcess(process.execPath, args, root, config.environment, 'Cypress');
+    const track = onProgress && progressTracker(specs.length, onProgress);
+    const exitCode = await this.childProcess(process.execPath, args, root, config.environment, 'Cypress', signal,
+      track ? { HUB_PROGRESS: '1' } : undefined, track);
     const currentReport = await this.reportVersion(reportPath);
     const summary = currentReport && currentReport !== previousReport
       ? await readMochawesomeSummary(reportPath).catch(() => null) : null;
@@ -54,7 +74,7 @@ export class CypressExecutor {
 
   async deliverReport(
     root: string, environment: string, script: 'report:email' | 'report:publish', scriptArgs: string[] = [],
-    issues?: ReportIssues,
+    issues?: ReportIssues, signal?: AbortSignal,
   ): Promise<{ error: string | null; jiraAttachmentStatus: AgentDeliveryStatus | null; jiraCommentStatus: AgentDeliveryStatus | null }> {
     const windows = process.platform === 'win32';
     const command = windows ? process.execPath : 'npm';
@@ -66,7 +86,7 @@ export class CypressExecutor {
     let jiraCommentStatus: AgentDeliveryStatus | null = null;
     const trackJira = script === 'report:publish' && scriptArgs.includes('--jira');
     try {
-      const code = await this.childProcess(command, args, root, environment, script, {
+      const code = await this.childProcess(command, args, root, environment, script, signal, {
         CYPRESS_HUB_REPORT_DEV_JIRA_URL: issues?.dev ?? '',
         CYPRESS_HUB_REPORT_QA_JIRA_URL: issues?.qa ?? '',
         CYPRESS_HUB_REPORT_JIRA_STEPS: trackJira ? '1' : '',
@@ -86,7 +106,7 @@ export class CypressExecutor {
   }
 
   private childProcess(
-    command: string, args: string[], root: string, environment: string, label: string, overrides?: NodeJS.ProcessEnv,
+    command: string, args: string[], root: string, environment: string, label: string, signal?: AbortSignal, overrides?: NodeJS.ProcessEnv,
     consumeOutput?: (line: string) => boolean,
   ): Promise<number> {
     // The IDE can set ELECTRON_RUN_AS_NODE, which prevents Cypress from starting Electron.
@@ -98,10 +118,29 @@ export class CypressExecutor {
     env.ENVIRONMENT = environment;
     const path = Object.entries(process.env).find(([name]) => name.toUpperCase() === 'PATH')?.[1];
     env.PATH = path ? `${dirname(process.execPath)}${delimiter}${path}` : dirname(process.execPath);
+    signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
       const child = spawn(command, args, {
+        detached: !!signal && process.platform !== 'win32',
         cwd: root, env: { ...env, ...overrides }, windowsHide: true, stdio: ['ignore', consumeOutput ? 'pipe' : 'inherit', 'inherit'],
       });
+      // Cypress inicia o navegador em subprocessos. Pare somente a árvore desta execução.
+      const stop = () => {
+        if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+        if (process.platform === 'win32') {
+          execFile(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'),
+            ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, (error) => {
+              if (error && child.exitCode === null && child.signalCode === null) {
+                console.error(`Falha ao encerrar subprocessos de ${label}.`, error);
+                child.kill();
+              }
+            });
+        } else {
+          try { process.kill(-child.pid, 'SIGKILL'); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error(error); }
+        }
+      };
+      signal?.addEventListener('abort', stop, { once: true });
       if (child.stdout && consumeOutput) {
         createInterface({ input: child.stdout }).on('line', (line) => {
           if (!consumeOutput(line)) console.log(line);
@@ -109,7 +148,8 @@ export class CypressExecutor {
       }
       child.once('error', () => reject(new CypressRunError(`Não foi possível iniciar ${label}.`)));
       child.once('close', (code) => {
-        if (code === null) reject(new CypressRunError(`O processo ${label} foi interrompido.`));
+        signal?.removeEventListener('abort', stop);
+        if (signal?.aborted || code === null) reject(new CypressRunError(`O processo ${label} foi interrompido.`));
         else resolve(code);
       });
     });

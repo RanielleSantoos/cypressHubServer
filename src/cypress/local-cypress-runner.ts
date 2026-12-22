@@ -5,6 +5,8 @@ import { CypressExecutor, CypressRunError, ReportIssues, RunnerConfig, runFailur
 import { evologIntegrationKey, localCypressConfig, remoteCypressEnabled } from './evolog-project';
 import { readMochawesomeSummary } from './mochawesome-summary';
 
+import { recordProgress } from './run-progress';
+
 const pollIntervalMs = 5_000;
 const heartbeatTimeoutMs = 30_000;
 const interruptedRun = 'Execução interrompida. O executor Cypress parou de responder.';
@@ -24,7 +26,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
   private timer?: NodeJS.Timeout;
   private polling?: Promise<void>;
   private active?: Promise<void>;
-  private activeRunId?: string;
+  private activeRun?: { id: string; controller: AbortController };
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -50,14 +52,16 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
 
   private async poll(config: RunnerConfig | null): Promise<void> {
     const now = new Date();
-    if (this.activeRunId) {
-      await this.prisma.schedule.updateMany({
+    const run = this.activeRun;
+    if (run) {
+      const heartbeat = await this.prisma.schedule.updateMany({
         where: {
-          id: this.activeRunId, runStatus: ScheduleRunStatus.RUNNING,
+          id: run.id, runStatus: ScheduleRunStatus.RUNNING,
           runHeartbeatAt: { gt: new Date(now.getTime() - heartbeatTimeoutMs) },
         },
         data: { runHeartbeatAt: now },
       });
+      if (!heartbeat.count) run.controller.abort();
     }
     await this.expireInterruptedRuns(now);
     if (!config || this.active) return;
@@ -65,7 +69,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     this.active = this.runNext(config)
       .catch(() => this.logger.error('Falha ao iniciar ou finalizar o agendamento local.'))
       .finally(() => {
-        this.activeRunId = undefined;
+        this.activeRun = undefined;
         this.active = undefined;
       });
   }
@@ -153,7 +157,8 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
   private async runNext(config: RunnerConfig): Promise<void> {
     const schedule = await this.claim(config.environment, this.prisma);
     if (!schedule) return;
-    this.activeRunId = schedule.id;
+    const controller = new AbortController();
+    this.activeRun = { id: schedule.id, controller };
 
     this.logger.log(`Iniciando Cypress para o agendamento ${schedule.id}.`);
     const emailRequested = schedule.reportDestinations.includes(ReportDestination.EMAIL);
@@ -169,7 +174,8 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     let error: string | null = null;
     try {
       const specs = await this.findSpecs(schedule);
-      const result = await this.executor.launch(config, schedule.browser, specs);
+      const result = await this.executor.launch(config, schedule.browser, specs, controller.signal,
+        (percent) => recordProgress(schedule.id, percent));
       exitCode = result.exitCode;
       summary = result.summary;
       if (summary) reportRoot = result.root;
@@ -199,7 +205,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
       },
     });
     if (!finished.count) return;
-    this.activeRunId = undefined;
+    this.activeRun = undefined;
     if (error) this.logger.warn(`Agendamento ${schedule.id}: ${error}`);
     else this.logger.log(`Agendamento ${schedule.id} concluído.`);
     if (reportRoot && emailStatus === ReportDeliveryStatus.SENDING) {

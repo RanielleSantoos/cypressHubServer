@@ -183,6 +183,9 @@ export class ScheduleDto {
   @ApiProperty({ type: String, nullable: true })
   runError!: string | null;
 
+  @ApiPropertyOptional({ minimum: 0, maximum: 99 })
+  runProgress?: number;
+
   @ApiProperty({ type: RunSummaryDto, nullable: true })
   runSummary!: RunSummaryDto | null;
 
@@ -209,6 +212,31 @@ export class ScheduleDto {
 
   @ApiProperty({ enum: ReportDeliveryStatus, nullable: true })
   reportJiraCommentStatus!: ReportDeliveryStatus | null;
+}
+
+export class ExecutionQueryDto {
+  @ApiProperty({ format: 'date-time', description: 'Início inclusivo do período, com fuso horário.' })
+  @IsISO8601({ strict: true, strictSeparator: true })
+  @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
+  from!: string;
+
+  @ApiProperty({ format: 'date-time', description: 'Fim exclusivo do período, com fuso horário.' })
+  @IsISO8601({ strict: true, strictSeparator: true })
+  @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
+  until!: string;
+
+  @ApiPropertyOptional({ example: 'folder:modETMS', description: 'Use manual para as telas cadastradas sem pasta de origem.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(262)
+  @Matches(/^(?:manual|folder:[^/\\\p{C}]+)$/u)
+  moduleId?: string;
+}
+
+export interface ExecutionPeriod {
+  from: Date;
+  until: Date;
+  modulePrefix?: string | null;
 }
 
 export class WorkspaceDto {
