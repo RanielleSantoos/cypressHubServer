@@ -13,6 +13,6 @@ npm start
 
 A configuração usa a `DATABASE_URL` local do exemplo e PostgreSQL 18.6 do pacote npm `@embedded-postgres/windows-x64`. Os executáveis, os dados e o log ficam em `.postgres-local`, ignorado pelo Git. O comando inicializa o cluster somente quando necessário e reutiliza os dados em novas chamadas.
 
-Na próxima vez, `npm run db:start` ou o **F5** do workspace inicia o PostgreSQL portátil. Execute o F5 na pasta que contém os dois repositórios e sua pasta `.vscode`. Use a tarefa de migrations quando o schema mudar.
+Na próxima vez, `npm run db:start` inicia o PostgreSQL portátil. Para iniciar o backend pelo **F5**, abra a pasta `cypressHubServer` no VS Code e siga a [configuração de depuração](../README.md#iniciar-o-backend-com-f5-no-windows).
 
 No `.env`, ajuste `CYPRESS_PROJECT_DIR` para o caminho absoluto do evologCypress nesta máquina. O Angular continua com `npm ci` e `npm start` em outro terminal.

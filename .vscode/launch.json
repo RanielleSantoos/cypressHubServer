@@ -1,15 +1,36 @@
 {
-    // Use o IntelliSense para saber mais sobre os atributos possíveis.
-    // Focalizar para exibir as descrições dos atributos existentes.
-    // Para obter mais informações, acesse: https://go.microsoft.com/fwlink/?linkid=830387
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "type": "chrome",
-            "request": "launch",
-            "name": "Iniciar o Chrome em relação a localhost",
-            "url": "http://localhost:8080",
-            "webRoot": "${workspaceFolder}"
-        }
-    ]
+  "version": "0.2.0",
+  "compounds": [
+    {
+      "name": "Cypress Hub (API e agente)",
+      "configurations": ["API do Hub", "Agente Cypress"],
+      "preLaunchTask": "Preparar Cypress Hub",
+      "stopAll": true,
+      "presentation": { "group": "Hub", "order": 1 }
+    },
+    {
+      "name": "Cypress Hub (somente API)",
+      "configurations": ["API do Hub"],
+      "preLaunchTask": "Preparar Cypress Hub",
+      "presentation": { "group": "Hub", "order": 2 }
+    }
+  ],
+  "configurations": [
+    {
+      "name": "API do Hub",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/debug-windows.ps1 Api",
+      "presentation": { "hidden": true }
+    },
+    {
+      "name": "Agente Cypress",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/debug-windows.ps1 Agent",
+      "presentation": { "hidden": true }
+    }
+  ]
 }

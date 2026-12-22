@@ -8,6 +8,14 @@ O frontend abre no projeto evologCypress. Configure a origem e importe os specs 
 
 O login corporativo pode gravar as sessões do Hub no Oracle com node-oracledb 6.10.0 em modo Thin. Consulte os requisitos do serviço de identidade, a tabela e a configuração no [guia de login e persistência no Evolog](docs/LOGIN-EVOLOG.md).
 
+## Iniciar o backend com F5 no Windows
+
+Abra a pasta `cypressHubServer` no VS Code. Em **Executar e Depurar**, selecione **Cypress Hub (API e agente)** e pressione **F5**. Use essa opção com o modo remoto configurado no `.env` e o agente local configurado no `.env.agent`. Para usar o executor interno ou um agente em outra máquina, selecione **Cypress Hub (somente API)**. O frontend continua sendo iniciado pelo projeto `cypressHub`.
+
+O F5 localiza o Node 24 no PATH, no NVS ou na instalação portátil do checkout. Na primeira execução, instala as dependências e copia `.env.example` se o `.env` ainda não existir. A cada início, prepara o PostgreSQL portátil, aplica as migrações pendentes e compila o backend. O VS Code abre os terminais dos processos selecionados após a compilação. **Shift+F5** encerra a sessão de depuração.
+
+Antes de trocar a inicialização manual pelo F5, aguarde as execuções Cypress em andamento terminarem e encerre a API e o agente anteriores.
+
 ## Iniciar no Git Bash com PostgreSQL portátil
 
 Use este roteiro quando as dependências já estiverem instaladas, o `.env` estiver configurado e as migrações já tiverem sido aplicadas. Se for a primeira instalação, siga o [guia do PostgreSQL portátil](docs/POSTGRES-WINDOWS-SEM-DOCKER.md).

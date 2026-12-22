@@ -66,7 +66,7 @@ async function setup() {
   mkdirSync(directory, { recursive: true });
   install();
   initialize(password);
-  run(process.execPath, [join(__dirname, 'start-local-database.cjs')], 'Não foi possível iniciar o PostgreSQL portátil.');
+  await require('./start-local-database.cjs').start({ maintenance: true });
 
   const status = spawnSync(control, ['status', '-D', data], { windowsHide: true, stdio: 'ignore' });
   const port = url.port || '5432';

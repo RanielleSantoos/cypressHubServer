@@ -6,6 +6,8 @@ No VS Code, use **Terminal → Selecionar Perfil Padrão → Git Bash** e abra u
 
 ## Rodar com F5
 
+Se abriu a pasta `cypressHubServer`, use a [configuração F5 do backend](../README.md#iniciar-o-backend-com-f5-no-windows). Os passos a seguir se aplicam ao workspace conjunto que possui as tarefas do backend e do frontend.
+
 Abra no VS Code a pasta que contém `cypress-hub-backend` e `cypress-hub-frontend`. Na primeira execução, configure o `.env` do backend e instale as dependências dos dois projetos com `npm ci`. Execute **Banco local: iniciar PostgreSQL** em **Terminal → Executar Tarefa**, depois **Banco local: aplicar migrations**. Repita a tarefa de migration quando houver mudanças de schema.
 
 Em **Executar e Depurar**, selecione **Cypress Hub · F5**. F5 inicia o banco local se necessário, gera o cliente Prisma, compila o NestJS e inicia os dois servidores. Abra [Cypress Hub](http://localhost:4200). Se os servidores já estiverem abertos em outros terminais, encerre-os com `Ctrl+C` antes de usar F5.
