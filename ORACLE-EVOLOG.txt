@@ -1,0 +1,102 @@
+CYPRESS HUB — CONFIGURAÇÃO DO ORACLE DO EVOLOG
+
+1. Preparar o Oracle em homologação
+
+Peça ao DBA o host, a porta TCPS, o nome do serviço Oracle (SERVICE_NAME),
+o schema proprietário das tabelas e uma conta exclusiva para a API do Hub.
+Confirme a conectividade a partir da máquina do backend. Se a conexão exigir
+wallet, peça o diretório do wallet PEM para o node-oracledb em modo Thin e a
+senha do wallet, se aplicável. Referência do driver usado pelo backend:
+https://node-oracledb.readthedocs.io/en/v6.10.0/user_guide/connection_handling.html
+
+Crie as tabelas manualmente com o DBA no schema aprovado. Os arquivos
+oracle/001_cypress_hub_session.sql e
+oracle/002_cypress_hub.sql descrevem o contrato atual para
+revisão. O primeiro cobre as sessões. O segundo cobre catálogo, telas, specs,
+agendamentos, fila e resultados. Use o DDL aprovado pela equipe.
+
+Tabelas esperadas na versão atual:
+
+  CYPRESS_HUB_SESSION    Sessões do Hub.
+  CH_PROJECT            Projetos.
+  CH_SCREEN             Telas dos projetos.
+  CH_TEST               Specs dos projetos.
+  CH_SCHEDULE           Agendamentos, fila, execução e resultados.
+
+Confira as colunas, tipos, chaves, restrições e índices dos scripts de
+referência. Inclua e confirme o registro inicial de CH_PROJECT com
+INTEGRATION_KEY igual a evolog-cypress. O catálogo e o agente usam essa chave.
+
+Peça ao DBA acesso de leitura nas cinco tabelas e os privilégios necessários
+ao uso da API. O código insere sessões, projetos, telas, specs e agendamentos,
+atualiza specs e agendamentos, exclui sessões e specs e usa SELECT FOR UPDATE
+em projetos, specs e agendamentos. A conta da API pode ser separada do dono
+do schema e deve receber apenas os privilégios de execução. A criação dos
+objetos fica com a conta do DBA ou com o proprietário do schema.
+
+Antes da integração definitiva, forneça o DDL aprovado com nomes, tipos,
+restrições e índices. Se a estrutura aprovada divergir da referência, o SQL
+do backend e a checagem precisam acompanhar a estrutura aprovada. Envie apenas
+o DDL ou a definição das tabelas, sem dados, senhas, tokens ou wallets.
+
+2. Configurar o backend
+
+Use oracle/backend.env.example como modelo para editar o .env na
+raiz de cypressHubServer ou configurar o serviço pelo cofre de segredos.
+Se já existir um .env, edite apenas as chaves pertinentes. Use a origem HTTPS
+real do Hub em FRONTEND_ORIGIN, sem barra final. HOST=127.0.0.1 atende a um
+proxy reverso instalado na mesma máquina. Encaminhe /api ao backend.
+
+HUB_DATABASE=oracle seleciona o Oracle para sessões e dados operacionais.
+O modo Oracle exige HUB_AUTH_MODE=evolog e CYPRESS_EXECUTION_MODE=remote.
+A conexão ORACLE_SESSION_CONNECT_STRING segue tcps://host:porta/servico.
+ORACLE_SESSION_SCHEMA identifica o proprietário e ORACLE_SESSION_USER é a
+conta da API. O backend aceita nomes de schema de até 30 caracteres, com
+letra inicial seguida de letras, algarismos ou sublinhados, e os usa em
+maiúsculas. Configure EVOLOG_AUTH_URL e EVOLOG_AUTH_TOKEN para o serviço
+corporativo de validação de login. O contrato está em
+docs/LOGIN-EVOLOG.md.
+
+Mantenha as credenciais no backend. O Angular usa somente a URL da API. Em
+modo Oracle, remova DATABASE_URL da configuração usada pelo serviço. Os
+comandos db:start, db:setup:windows e db:migrate destinam-se ao PostgreSQL
+local. O comando db:generate prepara o cliente exigido pelo build e pela
+inicialização do backend. A criação Oracle ocorre exclusivamente na etapa 1.
+Se precisar preservar dados do PostgreSQL, planeje a migração separadamente.
+
+3. Compilar e verificar a leitura no Oracle
+
+Com Node.js 24 LTS, abra o PowerShell na raiz de cypressHubServer.
+
+  npm.cmd ci
+  npm.cmd run db:generate
+  npm.cmd run build
+  node --env-file-if-exists=.env .\scripts\check-oracle.cjs
+
+A checagem usa a configuração da API, abre a conexão Oracle e executa somente
+consultas SELECT. Confere as colunas esperadas, o acesso de leitura e o registro
+inicial. Uma falha informa a etapa e, quando disponível, o código do driver.
+Falhas na conexão pedem revisão de rede, serviço, TLS e credenciais. Falhas em
+uma tabela pedem revisão do schema, da estrutura e dos privilégios de leitura.
+
+4. Iniciar o Hub e validar em homologação
+
+Após a checagem, execute no backend:
+
+  npm.cmd start
+  Invoke-RestMethod http://127.0.0.1:3000/api/health
+
+Execute a segunda linha em outro terminal. O /api/health confirma que a API
+está escutando. Publique o Angular e abra o Hub pela origem HTTPS configurada.
+Valide o login com uma conta autorizada e abra o catálogo e os agendamentos.
+
+Na máquina de testes, configure o .env.agent seguindo
+docs/CYPRESS-REMOTO-WINDOWS.md. Use em CYPRESS_HUB_URL a URL
+HTTPS do Hub e configure o mesmo CYPRESS_AGENT_TOKEN e CYPRESS_RUN_ENV do
+backend. Defina CYPRESS_PROJECT_DIR com o caminho absoluto do evologCypress.
+O agente acessa a API do Hub. As credenciais do Oracle ficam no backend.
+
+Use o ambiente qas para sincronizar o catálogo, agendar e executar um spec de
+homologação. Confira o resultado, o PDF do teste quando gerado e o logout.
+Esses fluxos validam as operações de gravação que a checagem de leitura não
+cobre. Os PDFs ficam no volume de relatórios do Hub.
