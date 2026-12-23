@@ -76,16 +76,23 @@ async function uploadReports(call: CallHub, job: AgentJob, root: string, previou
 
 async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promise<void> {
   let heartbeat: Promise<void> | undefined;
-  let leaseLost = false;
+  const controller = new AbortController();
+  const { signal } = controller;
   const runPath = `runs/${job.id}`;
-  const renew = () => call(`${runPath}/heartbeat`, { method: 'POST' });
-  const timer = setInterval(() => {
-    if (heartbeat || leaseLost) return;
+  let progress: number | undefined;
+  const renew = () => call(`${runPath}/heartbeat`, postJson({ progress }));
+  const sendHeartbeat = () => {
+    if (heartbeat || signal.aborted) return;
     heartbeat = renew().catch((error: unknown) => {
-      if (error instanceof AgentHttpError && error.status >= 400 && error.status < 500) leaseLost = true;
+      if (error instanceof AgentHttpError && error.status === 409) {
+        controller.abort();
+        console.log(`Execução ${job.id} cancelada ou sem reserva ativa.`);
+        return;
+      }
       console.error(`Falha no heartbeat de ${job.id}:`, error);
     }).finally(() => { heartbeat = undefined; });
-  }, pollMs);
+  };
+  const timer = setInterval(sendHeartbeat, pollMs);
 
   const result: AgentResult = {
     exitCode: null, error: job.error, summary: null,
@@ -105,7 +112,11 @@ async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promi
     let reportRoot: string | null = null;
     if (!result.error) {
       try {
-        const run = await executor.launch(config, job.browser, job.specs);
+        const run = await executor.launch(config, job.browser, job.specs, signal, (percent) => {
+          const firstAdvance = percent > 0 && !progress;
+          progress = percent;
+          if (firstAdvance) sendHeartbeat();
+        });
         result.exitCode = run.exitCode;
         result.summary = run.summary;
         result.error = runFailure(run.exitCode, run.summary);
@@ -115,18 +126,20 @@ async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promi
       }
     }
 
-    if (leaseLost) return;
+    await heartbeat;
+    if (signal.aborted) return;
     await renew();
     const missingReport = 'A execução não gerou um novo relatório para enviar.';
     if (email) {
-      result.emailError = reportRoot ? (await executor.deliverReport(reportRoot, config.environment, 'report:email', [], issues)).error : missingReport;
+      result.emailError = reportRoot ? (await executor.deliverReport(reportRoot, config.environment, 'report:email', [], issues, signal)).error : missingReport;
       result.emailStatus = reportRoot ? (result.emailError ? 'FAILED' : 'SENT') : 'SKIPPED';
     }
+    if (signal.aborted) return;
     if (flags.length) {
       const { reportJiraUrl } = job;
       if (reportRoot && reportJiraUrl) {
         await renew();
-        const delivery = await executor.deliverReport(reportRoot, config.environment, 'report:publish', [...flags, reportJiraUrl], issues);
+        const delivery = await executor.deliverReport(reportRoot, config.environment, 'report:publish', [...flags, reportJiraUrl], issues, signal);
         result.publishError = delivery.error;
         result.jiraAttachmentStatus = delivery.jiraAttachmentStatus;
         result.jiraCommentStatus = delivery.jiraCommentStatus;
@@ -137,10 +150,10 @@ async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promi
       }
     }
 
-    if (previous && !job.error && !leaseLost) {
+    if (previous && !job.error && !signal.aborted) {
       await uploadReports(call, job, config.root, previous).catch((error: unknown) => console.error('Falha ao listar PDFs:', error));
     }
-    if (leaseLost) return;
+    if (signal.aborted) return;
     const complete = () => call(`${runPath}/finish`, postJson(result));
     try {
       await complete();
@@ -163,13 +176,35 @@ async function main(): Promise<void> {
   const stop = () => { running = false; };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  if (process.connected) process.once('disconnect', stop);
+  // O F5 inicia os dois processos em paralelo. Reutilize a primeira consulta do catálogo.
+  const checkCatalog = () => call<{ requested: boolean }>('catalog');
+  let initialCatalog: { requested: boolean } | undefined;
+  let nextWarning = 0;
+  while (running && !initialCatalog) {
+    try {
+      initialCatalog = await checkCatalog();
+    } catch (error) {
+      if (!(error instanceof Error) || (error.cause as NodeJS.ErrnoException | undefined)?.code !== 'ECONNREFUSED') {
+        console.error('Falha na consulta inicial do catálogo Cypress:', error);
+        break;
+      }
+      if (Date.now() >= nextWarning) {
+        console.warn(`Aguardando a API do Hub em ${process.env.CYPRESS_HUB_URL} (ECONNREFUSED). Verifique se a API está em execução.`);
+        nextWarning = Date.now() + 30_000;
+      }
+      await wait(1_000);
+    }
+  }
+  if (!running) return;
   console.log(`Agente Cypress ativo para ${config.environment}.`);
 
   const syncCatalog = async () => {
     let lastSync = 0;
     while (running) {
       try {
-        const { requested } = await call<{ requested: boolean }>('catalog');
+        const { requested } = initialCatalog ?? await checkCatalog();
+        initialCatalog = undefined;
         if (requested || Date.now() - lastSync >= catalogRefreshMs) {
           const specs = await discoverSpecs(config.root);
           await call('catalog', postJson({

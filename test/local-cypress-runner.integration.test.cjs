@@ -59,7 +59,18 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
         hasBackendDatabaseUrl: Boolean(process.env.DATABASE_URL),
         electronRunAsNode: Boolean(process.env.ELECTRON_RUN_AS_NODE),
       }) + '\\n');
+      if (process.argv.includes('firefox')) {
+        const browser = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'],
+          { stdio: 'ignore', windowsHide: true });
+        writeFileSync('cancel.pid', JSON.stringify([process.pid, browser.pid]));
+        setTimeout(() => {}, 30_000);
+      }
       if (process.argv.includes('electron')) {
+        if (process.env.HUB_PROGRESS === '1') {
+          console.log('HUB_PROGRESS start');
+          console.log('HUB_PROGRESS 1/3');
+          setTimeout(() => console.log('HUB_PROGRESS 2/3'), 4_000);
+        }
         setTimeout(() => {}, 7_000);
         mkdirSync('cypress/reports', { recursive: true });
         mkdirSync('cypress/relatorios', { recursive: true });
@@ -93,9 +104,82 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
       return result;
     }
 
+    {
+      const filterProject = await request('/projects', 'POST', 201, { name: 'Teste do filtro de execuções' });
+      const executionsPath = '/projects/' + filterProject.id + '/workspace/executions';
+      const from = '2026-11-23T03:00:00.000Z';
+      const until = '2026-12-23T03:00:00.000Z';
+      const period = new URLSearchParams({ from, until });
+      const filterDb = app.get(PrismaService);
+      const projectId = filterProject.id;
+      const [loads, other, manual] = await Promise.all(['modETMS_QA', 'modETMSXQA', null].map((module, index) =>
+        filterDb.screen.create({ data: { projectId, name: "Tela " + index,
+          sourceDirectory: module && 'cypress/e2e/' + module + '/cadastros/cargas' } }),
+      ));
+      const [legacyTest, specOnly] = await Promise.all([
+        filterDb.testCase.create({ data: { projectId, name: 'Teste antigo', screenId: loads.id } }),
+        filterDb.testCase.create({ data: { projectId, name: 'Spec sem tela', specPath: 'cypress/e2e/modETMS_QA/spec.cy.js' } }),
+      ]);
+      const defaults = { projectId, startAt: new Date(from), recurrence: 'ONCE', runStatus: 'PASSED' };
+      const schedule = (data) => filterDb.schedule.create({ data: { ...defaults, ...data } });
+      const [linked, file, multiRun, manualRun, otherRun] = await Promise.all([
+        schedule({ testId: legacyTest.id, startAt: new Date(Date.parse(from) - 1), runStartedAt: new Date(from) }),
+        schedule({ testId: specOnly.id }),
+        schedule({}),
+        schedule({ screenId: manual.id }),
+        schedule({ screenId: other.id }),
+        schedule({ screenId: loads.id, runStartedAt: new Date(until) }),
+        schedule({ screenId: loads.id, startAt: new Date(Date.parse(from) - 1) }),
+        schedule({ screenId: loads.id, runStatus: null }),
+      ]);
+      await filterDb.scheduleScreen.create({ data: { projectId, scheduleId: multiRun.id, screenId: loads.id } });
+      const all = await request(executionsPath + '?' + period, 'GET', 200);
+      assert.deepEqual(new Set(all.schedules.map(({ id }) => id)), new Set([linked.id, file.id, multiRun.id, manualRun.id, otherRun.id]));
+      assert.equal(all.screens.length, 3);
+      period.set('moduleId', 'folder:modETMS_QA');
+      const filtered = await request(executionsPath + '?' + period, 'GET', 200);
+      assert.deepEqual(new Set(filtered.schedules.map(({ id }) => id)), new Set([linked.id, file.id, multiRun.id]));
+      period.set('moduleId', 'manual');
+      assert.deepEqual((await request(executionsPath + '?' + period, 'GET', 200)).schedules.map(({ id }) => id), [manualRun.id]);
+      await request(executionsPath + '?' + new URLSearchParams({ from: until, until: from }), 'GET', 400);
+      await request(executionsPath + '?' + new URLSearchParams({ from: '2026-02-30T03:00:00.000Z', until }), 'GET', 400);
+      await request(executionsPath + '?' + new URLSearchParams({ from, until, moduleId: 'folder:another/path' }), 'GET', 400);
+    }
+
     const { project } = await request('/cypress/sync', 'POST', 200);
     const workspace = `/projects/${project.id}/workspace`;
     const { screens, tests } = await request(workspace, 'GET', 200);
+    async function checkCancellation() {
+      const run = await request('/cypress/runs', 'POST', 202, {
+        testId: tests[0].id, browser: 'FIREFOX', reportDestinations: ['EMAIL'],
+      });
+      const pidFile = join(root, 'cancel.pid');
+      const deadline = Date.now() + 16_000;
+      let pids;
+      while (!pids && Date.now() < deadline) {
+        await wait(150);
+        const raw = await readFile(pidFile, 'utf8').catch(() => '');
+        if (raw) pids = JSON.parse(raw);
+      }
+      assert.ok(pids, 'Cypress não iniciou');
+      for (const pid of pids) process.kill(pid, 0);
+      const cancelUrl = base + workspace + '/schedules/' + run.id + '/cancel';
+      assert.equal((await fetch(cancelUrl, { method: 'POST' })).status, 204);
+      assert.equal((await fetch(cancelUrl, { method: 'POST' })).status, 409);
+      const stopDeadline = Date.now() + 10_000;
+      for (const pid of pids) {
+        while (Date.now() < stopDeadline) {
+          try { process.kill(pid, 0); } catch { break; }
+          await wait(150);
+        }
+        assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+      }
+      await rm(pidFile);
+      const cancelled = await request('/cypress/runs/' + run.id, 'GET', 200);
+      assert.equal(cancelled.runStatus, 'CANCELLED');
+      assert.ok(cancelled.runFinishedAt);
+      assert.equal(cancelled.reportEmailStatus, 'SKIPPED');
+    }
     const oldSchedule = await app.get(PrismaService).schedule.create({
       data: { projectId: project.id, screenId: screens[0].id, recurrence: 'ONCE', startAt: new Date(0) },
     });
@@ -198,6 +282,7 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     }]);
     assert.equal((await readFile(join(root, 'deliveries.jsonl'), 'utf8')).trim().split('\n').length, 2);
 
+    await checkCancellation();
     await prisma.schedule.update({ where: { id: responsive.id }, data: { runHeartbeatAt: startedAt } });
     await app.close();
     const token = randomUUID();
@@ -230,9 +315,15 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     });
     const remoteDeadline = Date.now() + 25_000;
     let remoteHeartbeat = false;
+    const remoteProgress = new Set();
     do {
       await wait(200);
       result = await request('/cypress/runs/' + queued.id, 'GET', 200);
+      if (result.runStatus === 'RUNNING') {
+        const { schedules } = await request(workspace, 'GET', 200);
+        const progress = schedules.find(({ id }) => id === queued.id)?.runProgress;
+        if (progress != null) remoteProgress.add(progress);
+      }
       if (!remoteHeartbeat && result.runStatus === 'RUNNING') {
         const active = await app.get(PrismaService).schedule.findUniqueOrThrow({ where: { id: queued.id } });
         remoteHeartbeat = active.runHeartbeatAt > active.runStartedAt;
@@ -243,6 +334,7 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
       }
     } while (['PENDING', 'RUNNING'].includes(result.runStatus) && Date.now() < remoteDeadline);
     assert.ok(remoteHeartbeat);
+    assert.deepEqual([...remoteProgress], [33, 66]);
     assert.equal(result.runStatus, 'FAILED', result.runError);
     assert.equal(result.runError, 'Nenhum registro encontrado.');
     assert.equal(result.runSummary.passed, 2);
@@ -253,6 +345,7 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     assert.equal(file.status, 200);
     assert.match(await file.text(), /^%PDF-/);
     assert.equal((await fetch(base + `/cypress/agent/runs/${queued.id}/heartbeat`, { method: 'POST', headers })).status, 409);
+    await checkCancellation();
   } finally {
     try {
       if (agent && agent.exitCode === null && agent.signalCode === null) {

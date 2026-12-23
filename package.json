@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file-if-exists=.env dist/main.js",
+    "start": "node dist/main.js --load-env",
     "start:agent": "node --env-file-if-exists=.env.agent dist/cypress/cypress-agent.js",
     "db:start": "node --env-file-if-exists=.env scripts/start-local-database.cjs",
     "db:setup:windows": "prisma generate && node --env-file=.env scripts/setup-local-database.cjs",

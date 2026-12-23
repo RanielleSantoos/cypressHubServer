@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiConflictResponse, ApiCreatedResponse, ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiErrorDto } from '../api-error';
-import { CreateScheduleDto, CreateScreenDto, CreateTestDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
+import { CreateScheduleDto, CreateScreenDto, CreateTestDto, ExecutionPeriod, ExecutionQueryDto, ScheduleDto, ScreenDto, TestDto, WorkspaceDto } from './workspace.dto';
+import { progressFor } from '../cypress/run-progress';
 import { WorkspaceService } from './workspace.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -15,9 +16,30 @@ export class WorkspaceController {
   constructor(private readonly workspace: WorkspaceService) {}
 
   @Get()
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: WorkspaceDto })
   get(@Param('projectId', uuid) projectId: string): Promise<WorkspaceDto> {
-    return this.workspace.get(projectId);
+    return this.getWithProgress(projectId);
+  }
+
+  @Get('executions')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: WorkspaceDto })
+  executions(@Param('projectId', uuid) projectId: string, @Query() query: ExecutionQueryDto): Promise<WorkspaceDto> {
+    const from = new Date(query.from);
+    const until = new Date(query.until);
+    if (!(from < until)) throw new BadRequestException('Informe um intervalo de execução válido.');
+    const modulePrefix = query.moduleId === 'manual' ? null
+      : query.moduleId ? 'cypress/e2e/' + query.moduleId.slice('folder:'.length) + '/' : undefined;
+    return this.getWithProgress(projectId, { from, until, modulePrefix });
+  }
+
+  private async getWithProgress(projectId: string, period?: ExecutionPeriod): Promise<WorkspaceDto> {
+    const workspace = await this.workspace.get(projectId, period);
+    for (const schedule of workspace.schedules) {
+      if (schedule.runStatus === 'RUNNING') schedule.runProgress = progressFor(schedule.id);
+    }
+    return workspace;
   }
 
   @Get('screens')
@@ -59,6 +81,16 @@ export class WorkspaceController {
   @ApiConflictResponse({ type: ApiErrorDto })
   removeTest(@Param('projectId', uuid) projectId: string, @Param('id', uuid) id: string): Promise<void> {
     return this.workspace.removeTest(projectId, id);
+  }
+
+  @Post('schedules/:id/cancel')
+  @HttpCode(204)
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiNoContentResponse()
+  @ApiConflictResponse({ type: ApiErrorDto })
+  cancelRun(@Param('projectId', uuid) projectId: string, @Param('id', uuid) id: string,
+    @Req() request: { evologUserId?: string }): Promise<void> {
+    return this.workspace.cancelRun(projectId, id, request.evologUserId);
   }
 
   @Delete('schedules/:id')

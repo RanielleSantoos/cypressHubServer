@@ -1,27 +1,31 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import driver from 'oracledb';
+import driver, { type BindParameters } from 'oracledb';
 import { configuredRunEnvironment, evologIntegrationKey } from '../cypress/evolog-project';
-import { CreateScheduleDto, CreateScreenDto, CreateTestDto, RunCypressDto, ScheduleDto, ScreenDto, TestDto } from '../workspace/workspace.dto';
+import { CreateScheduleDto, CreateScreenDto, CreateTestDto, ExecutionPeriod, RunCypressDto, ScheduleDto, ScreenDto, TestDto } from '../workspace/workspace.dto';
 import { evologProject } from './catalog';
 import { OracleDatabase, Query } from './database';
 
 type StoredSchedule = {
   ID: string; START_MS: number; RECURRENCE: ScheduleDto['recurrence']; RUN_ENV: string | null;
   RUN_STATUS: ScheduleDto['runStatus']; STARTED_MS: number | null; FINISHED_MS: number | null;
-  SETTINGS_JSON: string; RESULT_JSON: string | null;
+  SETTINGS_JSON: string; RESULT_JSON: string | null; CANCELLED_MS: number | null;
 };
 
 export function scheduleDto(row: StoredSchedule): ScheduleDto {
   const settings = JSON.parse(row.SETTINGS_JSON);
   return {
     ...settings, id: row.ID, startAt: new Date(row.START_MS), recurrence: row.RECURRENCE,
-    runEnvironment: row.RUN_ENV, runStatus: row.RUN_STATUS,
+    runEnvironment: row.RUN_ENV, runStatus: row.CANCELLED_MS != null ? 'CANCELLED' : row.RUN_STATUS,
     runStartedAt: row.STARTED_MS === null ? null : new Date(row.STARTED_MS),
     runFinishedAt: row.FINISHED_MS === null ? null : new Date(row.FINISHED_MS),
     runExitCode: null, runError: null, runSummary: null, reportEmailError: null, reportPublishError: null,
     reportJiraAttachmentStatus: null, reportJiraCommentStatus: null,
     ...JSON.parse(row.RESULT_JSON ?? '{}'),
+    ...(row.CANCELLED_MS != null && {
+      reportEmailStatus: settings.reportEmailStatus ? 'SKIPPED' : null,
+      reportPublishStatus: settings.reportPublishStatus ? 'SKIPPED' : null,
+    }),
   };
 }
 
@@ -64,16 +68,47 @@ async function validateTargets(db: Query, projectId: string, input: RunCypressDt
   }
 }
 
+function executionRows(db: Query, projectId: string, period?: ExecutionPeriod): Promise<StoredSchedule[]> {
+  const clauses = ['s.PROJECT_ID = :projectId', '(s.CANCELLED_MS IS NULL OR s.STARTED_MS IS NOT NULL)'];
+  const binds: BindParameters = { projectId };
+  if (period) {
+    clauses.push('(s.RUN_STATUS IS NOT NULL OR s.CANCELLED_MS IS NOT NULL)',
+      'COALESCE(s.STARTED_MS, s.START_MS) >= :fromMs', 'COALESCE(s.STARTED_MS, s.START_MS) < :untilMs');
+    binds.fromMs = period.from.getTime();
+    binds.untilMs = period.until.getTime();
+    if (period.modulePrefix !== undefined) {
+      const manual = period.modulePrefix === null;
+      const screenMatch = manual ? 'sc.SOURCE_DIRECTORY IS NULL' : 'SUBSTR(sc.SOURCE_DIRECTORY, 1, LENGTH(:prefix)) = :prefix';
+      const specMatch = manual ? '' : 'OR (t.SCREEN_ID IS NULL AND SUBSTR(t.SPEC_PATH, 1, LENGTH(:prefix)) = :prefix)';
+      if (!manual) binds.prefix = period.modulePrefix;
+      const targets = "JSON_TABLE(s.SETTINGS_JSON, '$.screenIds[*]' COLUMNS (SCREEN_ID VARCHAR2(36) PATH '$'))";
+      clauses.push(`(
+        EXISTS (SELECT 1 FROM CH_SCREEN sc
+          WHERE sc.PROJECT_ID = s.PROJECT_ID AND ${screenMatch}
+            AND sc.ID IN (SELECT target.SCREEN_ID FROM ${targets} target))
+        OR (NOT EXISTS (SELECT 1 FROM ${targets} target) AND (
+          EXISTS (SELECT 1 FROM CH_SCREEN sc
+            WHERE sc.PROJECT_ID = s.PROJECT_ID AND ${screenMatch} AND sc.ID = s.SCREEN_ID)
+          OR (s.SCREEN_ID IS NULL AND EXISTS (SELECT 1 FROM CH_TEST t
+            WHERE t.PROJECT_ID = s.PROJECT_ID AND t.ID = s.TEST_ID
+              AND (EXISTS (SELECT 1 FROM CH_SCREEN sc
+                WHERE sc.PROJECT_ID = s.PROJECT_ID AND ${screenMatch} AND sc.ID = t.SCREEN_ID)
+                ${specMatch})))
+        ))
+      )`);
+    }
+  }
+  return db.rows<StoredSchedule>(`SELECT s.* FROM CH_SCHEDULE s WHERE ${clauses.join(' AND ')} ORDER BY s.START_MS, s.ID`, binds);
+}
+
 @Injectable()
 export class OracleWorkspace {
   constructor(private readonly database: OracleDatabase) {}
 
-  get(projectId: string) {
+  get(projectId: string, period?: ExecutionPeriod) {
     return this.database.transaction(async db => {
       await project(db, projectId);
-      const rows = await db.rows<StoredSchedule>(
-        'SELECT * FROM CH_SCHEDULE WHERE PROJECT_ID = :projectId AND CANCELLED_MS IS NULL ORDER BY START_MS, ID',
-        { projectId });
+      const rows = await executionRows(db, projectId, period);
       return { screens: await screens(db, projectId), tests: await tests(db, projectId), schedules: rows.map(scheduleDto) };
     });
   }
@@ -163,9 +198,20 @@ export class OracleWorkspace {
   getCypressRun(id: string) {
     return this.database.transaction(async db => {
       const [row] = await db.rows<StoredSchedule>(`SELECT * FROM CH_SCHEDULE WHERE ID = :id AND PROJECT_ID = :projectId
-        AND RUN_STATUS IS NOT NULL AND CANCELLED_MS IS NULL`, { id, projectId: (await evologProject(db)).id });
+        AND (RUN_STATUS IS NOT NULL OR STARTED_MS IS NOT NULL)`, { id, projectId: (await evologProject(db)).id });
       if (!row) throw new NotFoundException('Execução do Cypress não encontrada.');
       return scheduleDto(row);
+    });
+  }
+
+  cancelRun(projectId: string, id: string, user?: string) {
+    return this.database.transaction(async db => {
+      if (!user) throw new UnauthorizedException();
+      const count = await db.write(`UPDATE CH_SCHEDULE SET CANCELLED_MS = :ms, CANCELLED_BY = :actor,
+        FINISHED_MS = :ms, RUN_STATUS = NULL, HEARTBEAT_MS = NULL
+        WHERE ID = :id AND PROJECT_ID = :projectId AND CANCELLED_MS IS NULL AND RUN_STATUS = 'RUNNING'`,
+        { ms: Date.now(), actor: user, id, projectId });
+      if (!count) throw new ConflictException('A execução não está mais em andamento. Atualize a lista.');
     });
   }
 
