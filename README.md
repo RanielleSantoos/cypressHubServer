@@ -1,6 +1,6 @@
 # Cypress Hub · Backend
 
-API local de projetos, com NestJS 11.2.10, TypeScript 5.9.3, Prisma 6.19.3 e PostgreSQL 18.6. A documentação interativa usa NestJS Swagger 11.4.8. As dependências ficam fixadas no `package-lock.json`. Use Node.js 24 LTS e npm 11. Validação realizada com Node.js 24.22.3 e npm 11.9.0.
+API local de projetos, com NestJS 11.2.10, TypeScript 5.9.3, Prisma 6.19.3 e PostgreSQL 18.6. A documentação interativa usa NestJS Swagger 11.4.8. As dependências ficam fixadas no `package-lock.json`. Use Node.js 26 e npm 11.
 
 A área de trabalho de cada projeto registra telas, casos de teste e horários planejados. O executor local pode disparar o Cypress para agendamentos avulsos do evologCypress.
 
@@ -12,7 +12,7 @@ O login corporativo pode gravar as sessões do Hub no Oracle com node-oracledb 6
 
 Abra a pasta `cypressHubServer` no VS Code. Em **Executar e Depurar**, selecione **Cypress Hub (API e agente)** e pressione **F5**. Use essa opção com o modo remoto configurado no `.env` e o agente local configurado no `.env.agent`. Para usar o executor interno ou um agente em outra máquina, selecione **Cypress Hub (somente API)**. O frontend continua sendo iniciado pelo projeto `cypressHub`.
 
-O F5 localiza o Node 24 no PATH, no NVS ou na instalação portátil do checkout. Na primeira execução, instala as dependências e copia `.env.example` se o `.env` ainda não existir. A cada início, prepara o PostgreSQL portátil, aplica as migrações pendentes e compila o backend. O VS Code abre os terminais dos processos selecionados após a compilação. **Shift+F5** encerra a sessão de depuração.
+O F5 localiza o Node 26 x64 no PATH, no NVS ou na instalação portátil do checkout. Se o NVS já estiver instalado, use `nvs add 26` para instalar essa versão. Na primeira execução, a tarefa instala as dependências e copia `.env.example` se o `.env` ainda não existir. A cada início, prepara o PostgreSQL portátil, aplica as migrações pendentes e compila o backend. O VS Code abre os terminais dos processos selecionados após a compilação. **Shift+F5** encerra a sessão de depuração.
 
 Antes de trocar a inicialização manual pelo F5, aguarde as execuções Cypress em andamento terminarem e encerre a API e o agente anteriores.
 
@@ -26,13 +26,13 @@ Para iniciar um agente em outra máquina, mantenha a opção desativada e use `n
 
 Use este roteiro quando as dependências já estiverem instaladas, o `.env` estiver configurado e as migrações já tiverem sido aplicadas. Se for a primeira instalação, siga o [guia do PostgreSQL portátil](docs/POSTGRES-WINDOWS-SEM-DOCKER.md).
 
-Os comandos abaixo usam as pastas locais `C:\Projetos\Cypress\cypressHubServer` e `C:\Projetos\Cypress\cypressHub`. A linha `export PATH` ativa o Node 24.22.3 instalado pelo NVS naquele terminal. Se `node -v` já mostrar Node 24, pode pular essa linha.
+Os comandos abaixo usam as pastas locais `C:\Projetos\Cypress\cypressHubServer` e `C:\Projetos\Cypress\cypressHub`. Abra o terminal do backend com Node 26 e o do frontend com a versão definida no `package.json` do frontend. Com NVS, ajuste o caminho de exemplo em cada terminal para a versão instalada ou pule essa linha se `node -v` já mostrar a versão adequada.
 
 ### Terminal 1 — Backend e PostgreSQL
 
 ```bash
 cd /c/Projetos/Cypress/cypressHubServer
-export PATH="$(cygpath -u "$LOCALAPPDATA")/nvs/node/24.22.3/x64:$PATH"
+export PATH="$(cygpath -u "$LOCALAPPDATA")/nvs/node/26.15.1/x64:$PATH"
 npm run db:start && npm start
 ```
 
@@ -42,7 +42,7 @@ Mantenha o terminal aberto e confira se a API responde em [Swagger](http://local
 
 ```bash
 cd /c/Projetos/Cypress/cypressHub
-export PATH="$(cygpath -u "$LOCALAPPDATA")/nvs/node/24.22.3/x64:$PATH"
+export PATH="$(cygpath -u "$LOCALAPPDATA")/nvs/node/24.24.0/x64:$PATH"
 npm start
 ```
 

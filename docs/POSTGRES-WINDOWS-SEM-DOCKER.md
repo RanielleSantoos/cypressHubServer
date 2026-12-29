@@ -1,6 +1,6 @@
 # PostgreSQL portátil no Windows
 
-Use Node.js 24 LTS x64 e acesso ao registro npm. Faça a primeira instalação dentro do repositório do backend, com o servidor NestJS encerrado.
+Use Node.js 26 x64 e acesso ao registro npm. Faça a primeira instalação dentro do repositório do backend, com o servidor NestJS encerrado.
 
 ```bash
 test -f .env || cp .env.example .env

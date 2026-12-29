@@ -70,7 +70,7 @@ CYPRESS_RUN_ENV=qas
 CYPRESS_PROJECT_DIR=C:/Projetos/Cypress/evologcypress
 ```
 
-Inicie o Hub com `npm start`. Execute o comando abaixo na máquina de testes com Node.js 24.
+Inicie o Hub com `npm start`. Execute o comando abaixo na máquina de testes com Node.js 26.
 
 ```powershell
 node --env-file=.env.agent dist/cypress/cypress-agent.js

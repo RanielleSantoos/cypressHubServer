@@ -7,20 +7,20 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
-# NVS installs side-by-side versions. Pick the latest installed 24.x x64.
+# Prefer Node 26 on PATH, then look for the latest Node 26 installed by NVS.
 $candidates = @()
 $onPath = Get-Command node.exe -ErrorAction SilentlyContinue
 if ($onPath) { $candidates += $onPath.Source }
 foreach ($root in @($env:NVS_HOME, "$env:LOCALAPPDATA/nvs") | Select-Object -Unique) {
     if (!$root) { continue }
-    $versions = Get-ChildItem "$root/node/24.*" -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^24\.\d+\.\d+$' } |
+    $versions = Get-ChildItem "$root/node/26.*" -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^26\.\d+\.\d+$' } |
         Sort-Object { [version]$_.Name } -Descending
     foreach ($version in $versions) { $candidates += "$($version.FullName)/x64/node.exe" }
 }
 $candidates += "$PWD/.postgres-local/hub-node/node.exe"
-$node = $candidates | Where-Object { (Test-Path -LiteralPath $_) -and ((& $_ --version) -match '^v24\.') } | Select-Object -First 1
-if (!$node) { throw 'Instale o Node.js 24 x64 pelo NVS para iniciar o Cypress Hub.' }
+$node = $candidates | Where-Object { (Test-Path -LiteralPath $_) -and ((& $_ -p "process.arch === 'x64' && process.versions.node") -match '^26\.') } | Select-Object -First 1
+if (!$node) { throw 'Instale o Node.js 26 x64 para iniciar o Cypress Hub. No NVS, execute nvs add 26.' }
 $env:Path = "$(Split-Path $node);$env:Path"
 
 if ($Action -eq 'Api') {

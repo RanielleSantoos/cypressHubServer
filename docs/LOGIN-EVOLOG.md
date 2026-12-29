@@ -44,7 +44,7 @@ O serviço deve usar a verificação de senha e as regras de acesso oficiais do 
    CYPRESS_AGENT_TOKEN=<segredo-compartilhado-com-a-vm>
    ```
 
-3. Em PowerShell, com Node.js 24 LTS, execute `npm ci` em cada repositório. Na pasta do backend, execute `npm run db:generate` e `npm run build`. Na pasta do frontend, execute `npm run build`. Implante os artefatos e inicie o backend com `npm start` após provisionar o banco.
+3. Em PowerShell, execute `npm ci` em cada repositório. Na pasta do backend, use Node.js 26 e execute `npm run db:generate` e `npm run build`. Na pasta do frontend, use a versão definida no `package.json` do frontend e execute `npm run build`. Implante os artefatos e inicie o backend com `npm start` após provisionar o banco.
 4. Teste uma conta autorizada, uma sem permissão de módulo e uma com segundo fator pendente. Confira a gravação do hash, do identificador e da expiração no Oracle, além da recusa de dados e PDFs sem sessão. Valide a expiração, a invalidação após sair e a sessão após reiniciar o Hub. Confira também agendamentos e o agente remoto, quando utilizado.
 
 Para desenvolvimento, use `HUB_AUTH_MODE=local` com `HOST=127.0.0.1`. Com o PostgreSQL local iniciado, execute `npm run db:generate`, `npm run db:migrate`, `npm run build` e `npm start` no backend. Em outro terminal, execute `npm start` no frontend. Em produção o backend exige o modo `evolog` com origem HTTPS e o Swagger fica desativado.

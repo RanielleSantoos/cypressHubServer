@@ -1,8 +1,8 @@
 # Testar o agente Cypress no Windows
 
-Este roteiro inicia o backend, o PostgreSQL e o agente na mesma máquina. O Hub usa o modo remoto, e o agente se comunica com ele em `http://127.0.0.1:3000`. Use Node.js 24 LTS e npm em todos os terminais.
+Este roteiro inicia o backend, o PostgreSQL e o agente na mesma máquina. O Hub usa o modo remoto, e o agente se comunica com ele em `http://127.0.0.1:3000`. Use Node.js 26 e npm nos terminais do backend e do agente. Para preparar o evologCypress, siga os requisitos do próprio projeto.
 
-Se estiver usando o Node portátil preparado neste checkout, rode esta linha em cada novo PowerShell para ativá-lo.
+Se tiver o Node 26 portátil neste checkout, rode esta linha nos terminais do backend e do agente para ativá-lo.
 
 ```powershell
 $env:Path = "C:\Projetos\cypress\cypressHubServer\.postgres-local\hub-node;$env:Path"
@@ -84,6 +84,6 @@ npm.cmd start
 
 ## Usar duas máquinas
 
-Mantenha o backend e o PostgreSQL na máquina do Hub. Na máquina de testes, instale o Node.js 24, prepare o evologCypress e mantenha uma cópia do backend. Nessa cópia, rode `npm.cmd ci`, `npm.cmd run db:generate` e `npm.cmd run build`. O agente usa a dependência `typescript` para contar os casos de teste dos specs.
+Mantenha o backend e o PostgreSQL na máquina do Hub. Na máquina de testes, instale o Node.js 26 para o agente, prepare o evologCypress e mantenha uma cópia do backend. Nessa cópia, rode `npm.cmd ci`, `npm.cmd run db:generate` e `npm.cmd run build`. O agente usa a dependência `typescript` para contar os casos de teste dos specs.
 
 Crie o `.env.agent` nessa cópia, ajuste `CYPRESS_PROJECT_DIR` e use em `CYPRESS_HUB_URL` a origem HTTPS do Hub acessível à máquina de testes. Inicie o agente com `npm.cmd run start:agent`. Consulte os [requisitos do proxy e da rede](INTEGRACAO-EVOLOG.md#executar-em-duas-máquinas).
