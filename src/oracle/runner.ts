@@ -65,7 +65,7 @@ export class OracleRunner implements OnApplicationBootstrap, OnModuleDestroy {
           AND RUN_STATUS = 'PENDING' AND CANCELLED_MS IS NULL AND START_MS <= :ms ORDER BY START_MS, ID)
           WHERE ROWNUM = 1`, { projectId, env: environment, ms: Date.now() });
       if (!row) return null;
-      const { id, browser, screenId, screenIds, testId, reportDestinations, reportJiraUrl, reportQaJiraUrl } = scheduleDto(row);
+      const { id, browser, workers, screenId, screenIds, testId, reportDestinations, reportJiraUrl, reportQaJiraUrl } = scheduleDto(row);
       const targets = new Set(screenId ? [screenId] : screenIds);
       const selected = (await tests(db, projectId)).filter(test => test.specAvailable && test.specPath
         && (testId ? test.id === testId : test.screenId && targets.has(test.screenId)));
@@ -75,7 +75,7 @@ export class OracleRunner implements OnApplicationBootstrap, OnModuleDestroy {
         WHERE ID = :id AND CANCELLED_MS IS NULL AND RUN_STATUS = 'PENDING'`, { ms: Date.now(), id });
       if (!claimed) return null;
       return {
-        id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl,
+        id, browser, workers, reportDestinations, reportJiraUrl, reportQaJiraUrl,
         specs: missing ? [] : selected.map(test => test.specPath!).sort(),
         error: missing ? 'Há alvos sem specs disponíveis. Sincronize o catálogo.' : null,
       };

@@ -12,7 +12,7 @@ const heartbeatTimeoutMs = 30_000;
 const interruptedRun = 'Execução interrompida. O executor Cypress parou de responder.';
 
 const targetFields = {
-  id: true, projectId: true, browser: true, testId: true, screenId: true, reportDestinations: true, reportJiraUrl: true,
+  id: true, projectId: true, browser: true, workers: true, testId: true, screenId: true, reportDestinations: true, reportJiraUrl: true,
   reportQaJiraUrl: true,
   screenTargets: { select: { screenId: true } },
 } as const satisfies Prisma.ScheduleSelect;
@@ -110,12 +110,12 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!schedule) return null;
 
-    const { id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl } = schedule;
+    const { id, browser, workers, reportDestinations, reportJiraUrl, reportQaJiraUrl } = schedule;
     try {
-      return { id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl, specs: await this.findSpecs(schedule), error: null };
+      return { id, browser, workers, reportDestinations, reportJiraUrl, reportQaJiraUrl, specs: await this.findSpecs(schedule), error: null };
     } catch (error) {
       return {
-        id, browser, reportDestinations, reportJiraUrl, reportQaJiraUrl, specs: [],
+        id, browser, workers, reportDestinations, reportJiraUrl, reportQaJiraUrl, specs: [],
         error: error instanceof CypressRunError ? error.message : 'Falha ao consultar os specs do catálogo.',
       };
     }
@@ -174,7 +174,7 @@ export class LocalCypressRunner implements OnApplicationBootstrap, OnModuleDestr
     let error: string | null = null;
     try {
       const specs = await this.findSpecs(schedule);
-      const result = await this.executor.launch(config, schedule.browser, specs, controller.signal,
+      const result = await this.executor.launch(config, schedule.browser, specs, schedule.workers, controller.signal,
         (percent) => recordProgress(schedule.id, percent));
       exitCode = result.exitCode;
       summary = result.summary;

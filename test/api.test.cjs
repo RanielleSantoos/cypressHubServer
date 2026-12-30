@@ -93,7 +93,10 @@ test('Swagger descreve as rotas estável e versionada', async () => {
 });
 
 test('valida o corpo da execução Cypress antes de acessar o banco', async () => {
-  for (const body of [{}, { testId: 'inválido' }, { testId: randomUUID(), spec: '../teste.cy.js' }]) {
+  const testId = randomUUID();
+  const invalidBodies = [{}, { testId: 'inválido' }, { testId, spec: '../teste.cy.js' },
+    ...[0, 2.5, 5, '2', null].map(workers => ({ testId, workers }))];
+  for (const body of invalidBodies) {
     const response = await fetch(url + '/api/cypress/runs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });

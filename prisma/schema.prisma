@@ -107,6 +107,7 @@ model Schedule {
   startAt    DateTime   @db.Timestamptz(3)
   recurrence Recurrence
   browser    ScheduleBrowser @default(CHROME)
+  workers    Int             @default(1)
   reportDestinations ReportDestination[] @default([])
   runEnvironment String? @db.VarChar(16)
   runStatus ScheduleRunStatus?

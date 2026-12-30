@@ -112,7 +112,7 @@ async function runJob(config: RunnerConfig, call: CallHub, job: AgentJob): Promi
     let reportRoot: string | null = null;
     if (!result.error) {
       try {
-        const run = await executor.launch(config, job.browser, job.specs, signal, (percent) => {
+        const run = await executor.launch(config, job.browser, job.specs, job.workers, signal, (percent) => {
           const firstAdvance = percent > 0 && !progress;
           progress = percent;
           if (firstAdvance) sendHeartbeat();

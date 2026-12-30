@@ -23,19 +23,25 @@ $node = $candidates | Where-Object { (Test-Path -LiteralPath $_) -and ((& $_ -p 
 if (!$node) { throw 'Instale o Node.js 26 x64 para iniciar o Cypress Hub. No NVS, execute nvs add 26.' }
 $env:Path = "$(Split-Path $node);$env:Path"
 
+$npmCli = Join-Path (Split-Path $node) 'node_modules/npm/bin/npm-cli.js'
+function Invoke-Npm {
+    & $node $npmCli @args
+    if ($LASTEXITCODE -ne 0) { throw "Falha em npm $args (codigo $LASTEXITCODE)." }
+}
+
 if ($Action -eq 'Api') {
+    $schema = Get-Item -LiteralPath 'prisma/schema.prisma'
+    $clientSchema = Get-Item -LiteralPath 'node_modules/.prisma/client/schema.prisma' -ErrorAction SilentlyContinue
+    if (!$clientSchema -or $clientSchema.LastWriteTimeUtc -lt $schema.LastWriteTimeUtc) {
+        Write-Host 'Gerando o cliente Prisma para a API do Hub...'
+        Invoke-Npm run db:generate
+    }
     & $node --env-file=.env dist/main.js
     exit $LASTEXITCODE
 }
 if ($Action -eq 'Agent') {
     & $node --env-file=.env.agent dist/cypress/cypress-agent.js
     exit $LASTEXITCODE
-}
-
-$npmCli = Join-Path (Split-Path $node) 'node_modules/npm/bin/npm-cli.js'
-function Invoke-Npm {
-    & $node $npmCli @args
-    if ($LASTEXITCODE -ne 0) { throw "Falha em npm $args (codigo $LASTEXITCODE)." }
 }
 
 if (!(Test-Path .env)) { Copy-Item .env.example .env }

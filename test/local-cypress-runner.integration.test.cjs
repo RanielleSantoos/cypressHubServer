@@ -33,6 +33,7 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     });
 
     const spec = 'cypress/e2e/modulo/menu/tela/demo.cy.js';
+    const secondSpec = 'cypress/e2e/modulo/menu/tela/segundo.cy.js';
     const cliDirectory = join(root, 'node_modules', 'cypress', 'bin');
     await mkdir(cliDirectory, { recursive: true });
     await mkdir(join(root, 'cypress/e2e/modulo/menu/tela'), { recursive: true });
@@ -52,6 +53,7 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     `);
     await writeFile(join(root, 'cypress.config.js'), '');
     await writeFile(join(root, spec), '');
+    await writeFile(join(root, secondSpec), '');
     await writeFile(join(cliDirectory, 'cypress'), `
       const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
       appendFileSync('runs.jsonl', JSON.stringify({
@@ -149,9 +151,10 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     const { project } = await request('/cypress/sync', 'POST', 200);
     const workspace = `/projects/${project.id}/workspace`;
     const { screens, tests } = await request(workspace, 'GET', 200);
+    const testId = tests.find(({ specPath }) => specPath === spec).id;
     async function checkCancellation() {
       const run = await request('/cypress/runs', 'POST', 202, {
-        testId: tests[0].id, browser: 'FIREFOX', reportDestinations: ['EMAIL'],
+        testId, browser: 'FIREFOX', reportDestinations: ['EMAIL'],
       });
       const pidFile = join(root, 'cancel.pid');
       const deadline = Date.now() + 16_000;
@@ -201,9 +204,10 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     const reportQaJiraUrl = 'https://evolog.atlassian.net/browse/EVOLOG-456';
     const schedule = await request(workspace + '/schedules', 'POST', 201, {
       startAt: new Date(Date.now() + 500).toISOString(), recurrence: 'ONCE', screenIds: [screens[0].id],
-      browser: 'ELECTRON', reportDestinations: ['EMAIL', 'JIRA', 'CONFLUENCE'], reportJiraUrl, reportQaJiraUrl,
+      browser: 'ELECTRON', workers: 3, reportDestinations: ['EMAIL', 'JIRA', 'CONFLUENCE'], reportJiraUrl, reportQaJiraUrl,
     });
     assert.equal(schedule.runStatus, 'PENDING');
+    assert.equal(schedule.workers, 3);
 
     const deadline = Date.now() + 25_000;
     let result;
@@ -248,7 +252,7 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     assert.ok(Date.parse(result.runFinishedAt) >= Date.parse(result.runStartedAt));
     const runs = (await readFile(join(root, 'runs.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
     assert.deepEqual(runs, [{
-      args: ['run', '--posix-exit-codes', '--browser', 'electron', '--spec', spec],
+      args: ['run', '--posix-exit-codes', '--browser', 'electron', '--spec', `${spec},${secondSpec}`, '--workers', '2'],
       environment: 'qas', hasBackendDatabaseUrl: false, electronRunAsNode: false,
     }]);
     const deliveries = (await readFile(join(root, 'deliveries.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
@@ -258,12 +262,13 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     ]);
 
     await request('/cypress/runs/' + oldSchedule.id, 'GET', 404);
-    await request('/cypress/runs', 'POST', 400, { screenId: screens[0].id, testId: tests[0].id });
+    await request('/cypress/runs', 'POST', 400, { screenId: screens[0].id, testId });
     const requestedAt = Date.now();
     const stale = await request('/cypress/runs', 'POST', 202, {
-      testId: tests[0].id, browser: 'CHROME', reportDestinations: ['EMAIL'],
+      testId, browser: 'CHROME', reportDestinations: ['EMAIL'],
     });
     assert.equal(stale.runStatus, 'PENDING');
+    assert.equal(stale.workers, 1);
     assert.equal(stale.runEnvironment, 'qas');
     assert.equal(stale.recurrence, 'ONCE');
     assert.ok(Date.parse(stale.startAt) >= requestedAt);
@@ -309,9 +314,9 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
     const extraSpec = 'cypress/e2e/apenas-api.cy.js';
     await writeFile(join(root, extraSpec), '');
     const remoteCatalog = await request('/cypress/sync', 'POST', 200);
-    assert.equal(remoteCatalog.specs, 2);
+    assert.equal(remoteCatalog.specs, 3);
     const queued = await request('/cypress/runs', 'POST', 202, {
-      testId: tests[0].id, browser: 'ELECTRON', reportDestinations: ['EMAIL'],
+      testId, browser: 'ELECTRON', workers: 4, reportDestinations: ['EMAIL'],
     });
     const remoteDeadline = Date.now() + 25_000;
     let remoteHeartbeat = false;
@@ -334,6 +339,9 @@ test('persiste execuções do Cypress local e do agente remoto via API', async (
       }
     } while (['PENDING', 'RUNNING'].includes(result.runStatus) && Date.now() < remoteDeadline);
     assert.ok(remoteHeartbeat);
+    assert.equal(result.workers, 4);
+    const agentRuns = (await readFile(join(root, 'runs.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(agentRuns.at(-1).args, ['run', '--posix-exit-codes', '--browser', 'electron', '--spec', spec]);
     assert.deepEqual([...remoteProgress], [33, 66]);
     assert.equal(result.runStatus, 'FAILED', result.runError);
     assert.equal(result.runError, 'Nenhum registro encontrado.');

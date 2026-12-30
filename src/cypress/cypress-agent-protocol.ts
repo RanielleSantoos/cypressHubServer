@@ -4,6 +4,7 @@ import type { RunSummary } from './cypress-executor';
 export interface AgentJob {
   id: string;
   browser: ScheduleBrowser;
+  workers?: number;
   specs: string[];
   reportDestinations: ReportDestination[];
   reportJiraUrl: string | null;

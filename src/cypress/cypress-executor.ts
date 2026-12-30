@@ -1,6 +1,8 @@
 import type { ScheduleBrowser } from '@prisma/client';
 import { execFile, spawn } from 'node:child_process';
-import { access, realpath, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { access, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { AgentDeliveryStatus } from './cypress-agent-protocol';
@@ -22,14 +24,17 @@ export function runFailure(exitCode: number, summary: RunSummary | null): string
 
 // Give each spec an equal share. Reserve 100% for a confirmed result.
 export function progressTracker(specs: number, publish: (percent: number) => void) {
-  let finished = 0;
+  const progress = new Map<number, { finished: number; fraction: number }>();
   let last = -1;
-  return (line: string) => {
+  return (line: string, worker = 0) => {
     const match = /^HUB_PROGRESS (start|end|(\d+)\/(\d+))$/.exec(line.trim());
     if (!match) return false;
-    if (match[1] === 'end') finished++;
-    const fraction = Number(match[3]) > 0 ? Math.min(1, Number(match[2]) / Number(match[3])) : 0;
-    const percent = Math.min(99, Math.floor(100 * (finished + fraction) / specs));
+    const current = progress.get(worker) ?? { finished: 0, fraction: 0 };
+    if (match[1] === 'end') current.finished++;
+    current.fraction = Number(match[3]) > 0 ? Math.min(1, Number(match[2]) / Number(match[3])) : 0;
+    progress.set(worker, current);
+    const completed = [...progress.values()].reduce((total, spec) => total + spec.finished + spec.fraction, 0);
+    const percent = Math.min(99, Math.floor(100 * completed / specs));
     if (percent > last) {
       last = percent;
       publish(percent);
@@ -39,7 +44,7 @@ export function progressTracker(specs: number, publish: (percent: number) => voi
 }
 
 export class CypressExecutor {
-  async launch(config: RunnerConfig, browser: ScheduleBrowser, specs: string[], signal?: AbortSignal, onProgress?: (percent: number) => void) {
+  async launch(config: RunnerConfig, browser: ScheduleBrowser, specs: string[], requestedWorkers = 1, signal?: AbortSignal, onProgress?: (percent: number) => void) {
     const root = await realpath(config.root).catch(() => null);
     if (!root) throw new CypressRunError('Não foi possível acessar CYPRESS_PROJECT_DIR.');
     const e2e = join(root, 'cypress', 'e2e');
@@ -55,12 +60,42 @@ export class CypressExecutor {
       throw new CypressRunError('Um spec foi movido ou tem um nome incompatível. Confira os arquivos e sincronize o catálogo.');
     }
 
+    const selectedSpecs = [...new Set(specs)];
+    const workers = Math.min(requestedWorkers, selectedSpecs.length);
     const reportPath = join(root, 'cypress', 'reports', 'index.json');
     const previousReport = await this.reportVersion(reportPath);
-    const args = [cli, 'run', '--posix-exit-codes', '--browser', browser.toLowerCase(), '--spec', specs.join(',')];
-    const track = onProgress && progressTracker(specs.length, onProgress);
-    const exitCode = await this.childProcess(process.execPath, args, root, config.environment, 'Cypress', signal,
-      track ? { HUB_PROGRESS: '1' } : undefined, track);
+    const args = [cli, 'run', '--posix-exit-codes', '--browser', browser.toLowerCase(), '--spec', selectedSpecs.join(',')];
+    if (workers > 1) args.push('--workers', String(workers));
+    const track = onProgress && progressTracker(selectedSpecs.length, onProgress);
+    const progressDir = onProgress && workers > 1
+      ? await mkdtemp(join(tmpdir(), 'hub-cypress-progress-')).catch(() => undefined) : undefined;
+    const workerTrack = progressDir && onProgress && progressTracker(selectedSpecs.length, onProgress);
+    const offsets = Array<number>(workers).fill(0);
+    const pollProgress = () => {
+      if (!workerTrack || !progressDir || signal?.aborted) return;
+      for (const [worker, offset] of offsets.entries()) {
+        let events: string;
+        try {
+          events = readFileSync(join(progressDir, `${worker}.log`), 'utf8').slice(offset);
+        } catch {
+          continue;
+        }
+        const end = events.lastIndexOf('\n');
+        if (end < 0) continue;
+        offsets[worker] += end + 1;
+        for (const line of events.slice(0, end).split('\n')) workerTrack(line, worker);
+      }
+    };
+    const timer = progressDir && setInterval(pollProgress, 1000).unref();
+    let exitCode: number;
+    try {
+      exitCode = await this.childProcess(process.execPath, args, root, config.environment, 'Cypress', signal,
+        track ? { HUB_PROGRESS: '1', HUB_PROGRESS_DIR: progressDir } : undefined, track);
+      pollProgress();
+    } finally {
+      if (timer) clearInterval(timer);
+      if (progressDir) await rm(progressDir, { recursive: true, force: true }).catch(() => undefined);
+    }
     const currentReport = await this.reportVersion(reportPath);
     const summary = currentReport && currentReport !== previousReport
       ? await readMochawesomeSummary(reportPath).catch(() => null) : null;

@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Recurrence, ReportDeliveryStatus, ReportDestination, ScheduleBrowser, ScheduleRunStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsISO8601, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value;
 
@@ -35,6 +35,13 @@ export class RunCypressDto {
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsEnum(ScheduleBrowser)
   browser?: ScheduleBrowser;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 4, default: 1 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  workers?: number;
 
   @ApiPropertyOptional({ enum: ReportDestination, isArray: true, uniqueItems: true, default: [] })
   @ValidateIf((_, value: unknown) => value !== undefined)
@@ -152,6 +159,9 @@ export class ScheduleDto {
 
   @ApiProperty({ enum: ScheduleBrowser })
   browser!: ScheduleBrowser;
+
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 4, default: 1 })
+  workers!: number;
 
   @ApiProperty({ enum: ReportDestination, isArray: true, uniqueItems: true })
   reportDestinations!: ReportDestination[];

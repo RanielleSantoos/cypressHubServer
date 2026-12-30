@@ -72,6 +72,22 @@ test('lista títulos, grupos e linhas de cada spec sem executar o arquivo', () =
   assert.equal(cases[3].dynamic, true);
 });
 
+test('combines progress from workers with concurrently active specs', () => {
+  const { progressTracker } = require('../dist/cypress/cypress-executor');
+  const values = [];
+  const track = progressTracker(3, value => values.push(value));
+  track('HUB_PROGRESS start', 0);
+  track('HUB_PROGRESS start', 1);
+  track('HUB_PROGRESS 1/2', 1);
+  track('HUB_PROGRESS 1/2', 0);
+  track('HUB_PROGRESS end', 0);
+  track('HUB_PROGRESS start', 0);
+  track('HUB_PROGRESS 1/2', 0);
+  track('HUB_PROGRESS end', 1);
+  track('HUB_PROGRESS end', 0);
+  assert.deepEqual(values, [0, 16, 33, 50, 66, 83, 99]);
+});
+
 test('tracks real Cypress events across specs and isolates active runs', async () => {
   const { progressTracker } = require('../dist/cypress/cypress-executor');
   const { recordProgress } = require('../dist/cypress/run-progress');

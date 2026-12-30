@@ -15,7 +15,7 @@ type StoredSchedule = {
 export function scheduleDto(row: StoredSchedule): ScheduleDto {
   const settings = JSON.parse(row.SETTINGS_JSON);
   return {
-    ...settings, id: row.ID, startAt: new Date(row.START_MS), recurrence: row.RECURRENCE,
+    ...settings, workers: settings.workers ?? 1, id: row.ID, startAt: new Date(row.START_MS), recurrence: row.RECURRENCE,
     runEnvironment: row.RUN_ENV, runStatus: row.CANCELLED_MS != null ? 'CANCELLED' : row.RUN_STATUS,
     runStartedAt: row.STARTED_MS === null ? null : new Date(row.STARTED_MS),
     runFinishedAt: row.FINISHED_MS === null ? null : new Date(row.FINISHED_MS),
@@ -179,7 +179,7 @@ export class OracleWorkspace {
     if (runnable && publish && !input.reportJiraUrl) throw new BadRequestException('Informe o link do Jira do Dev.');
     const settings = {
       screenId: input.screenId ?? null, screenIds: [...(input.screenIds ?? [])].sort(), testId: input.testId ?? null,
-      browser: input.browser ?? 'CHROME', reportDestinations: destinations,
+      browser: input.browser ?? 'CHROME', workers: input.workers ?? 1, reportDestinations: destinations,
       reportJiraUrl: input.reportJiraUrl ?? null, reportQaJiraUrl: input.reportQaJiraUrl ?? null,
       reportEmailStatus: runnable && destinations.includes('EMAIL') ? 'PENDING' : null,
       reportPublishStatus: runnable && publish ? 'PENDING' : null,

@@ -8,7 +8,7 @@ const screenFields = { id: true, name: true, route: true, sourceDirectory: true 
 const testFields = { id: true, name: true, screenId: true, specPath: true, specAvailable: true, caseCount: true } as const;
 const byName = [{ name: 'asc' }, { id: 'asc' }] as const;
 const scheduleFields = {
-  id: true, startAt: true, recurrence: true, browser: true, reportDestinations: true, screenId: true, testId: true,
+  id: true, startAt: true, recurrence: true, browser: true, workers: true, reportDestinations: true, screenId: true, testId: true,
   runEnvironment: true, runStatus: true, runStartedAt: true, runFinishedAt: true, runExitCode: true, runError: true,
   runSummary: true, reportJiraUrl: true, reportQaJiraUrl: true, reportEmailStatus: true, reportEmailError: true,
   reportPublishStatus: true, reportPublishError: true,
